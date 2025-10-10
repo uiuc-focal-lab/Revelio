@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+runs/
+
+# Demo artifacts
+scenic_builder/memory.json
+runs/
+runs/*

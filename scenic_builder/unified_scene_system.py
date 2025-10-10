@@ -1,0 +1,1694 @@
+# unified_scene_system.py
+# Backend-agnostic scene composition system bridging concepts, IR, emitters, and rules.
+
+from __future__ import annotations
+
+import math
+import random
+import secrets
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
+
+# ===========
+# Core types
+# ===========
+
+
+@dataclass(frozen=True)
+class Range:
+    min: float
+    max: float
+
+    def __post_init__(self):
+        if self.min > self.max:
+            raise ValueError(
+                f"Range(min={self.min}, max={self.max}) invalid (min > max)"
+            )
+
+
+# First-class frame reference; backends may degrade unsupported frames.
+FrameRef = Union[str, Dict[str, str]]
+
+# ===========
+# IR schema
+# ===========
+
+
+@dataclass
+class HeadingSpec:
+    kind: str  # 'facing_road' | 'facing_anchor' | 'relative_deg'
+    value: Optional[Union[str, float]] = None
+
+
+@dataclass
+class RelSpec:
+    anchor: str
+    op: str  # offset_by | offset_along | ahead_of | left_of | right_of | in_region | between
+    frame: FrameRef = "anchor"
+    params: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Entity:
+    id: str
+    cls: str
+    attrs: Dict[str, Any] = field(default_factory=dict)
+    tags: Set[str] = field(default_factory=set)
+    blueprint: Optional[str] = None
+    pos: Optional[RelSpec] = None
+    heading: Optional[HeadingSpec] = None
+    created_by: Optional[str] = None
+    modified_by: List[str] = field(default_factory=list)
+
+
+@dataclass
+class Region:
+    name: str
+    kind: str  # rect|circle|map_sidewalk|computed
+    args: Dict[str, Any] = field(default_factory=dict)
+    created_by: Optional[str] = None
+
+
+# Constraint can hold either a string (legacy) or an AST (preferred).
+@dataclass
+class Constraint:
+    expr: Optional[str] = None
+    strength: str = "hard"  # 'hard'|'soft'
+    added_by: Optional[str] = None
+    ast: Optional["Expr"] = None  # see AST section below
+
+
+@dataclass
+class Behavior:
+    name: str
+    args: Dict[str, Any] = field(default_factory=dict)
+    added_by: Optional[str] = None
+
+
+@dataclass
+class SceneIR:
+    entities: Dict[str, Entity] = field(default_factory=dict)
+    regions: Dict[str, Region] = field(default_factory=dict)
+    constraints: List[Constraint] = field(default_factory=list)
+    behaviors: List[Behavior] = field(default_factory=list)
+    type_counters: Dict[str, int] = field(default_factory=dict)
+    concept_writes: Dict[str, Set[Tuple[str, str]]] = field(default_factory=dict)
+
+    def ensure_entity_id(self, base: str) -> str:
+        n = self.type_counters.get(base, 0) + 1
+        eid = f"{base}_{n}"
+        while eid in self.entities:
+            n += 1
+            eid = f"{base}_{n}"
+        self.type_counters[base] = n
+        return eid
+
+    def add_entity(self, e: Entity) -> Entity:
+        if e.id in self.entities:
+            raise ValueError(f"Entity id exists: {e.id}")
+        self.entities[e.id] = e
+        return e
+
+    def add_region(self, r: Region) -> Region:
+        if r.name in self.regions:
+            raise ValueError(f"Region exists: {r.name}")
+        self.regions[r.name] = r
+        return r
+
+    def add_constraint(self, c: Constraint) -> None:
+        self.constraints.append(c)
+
+
+# =======================
+# Modifiers (concrete IR)
+# =======================
+
+
+class Modifier:
+    def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
+        raise NotImplementedError
+
+    def apply(self, ir: SceneIR) -> None:
+        raise NotImplementedError
+
+    def provenance(self) -> str:
+        return getattr(self, "_prov", "unknown")
+
+
+class AddEntity(Modifier):
+    def __init__(
+        self, eid: str, cls: str, attrs=None, tags=None, blueprint=None, created_by=None
+    ):
+        self.eid, self.cls = eid, cls
+        self.attrs = dict(attrs or {})
+        self.tags = set(tags or [])
+        self.blueprint = blueprint
+        self._prov = created_by
+
+    def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
+        return {(self.eid, "entity")}
+
+    def apply(self, ir: SceneIR) -> None:
+        ir.add_entity(
+            Entity(
+                id=self.eid,
+                cls=self.cls,
+                attrs=self.attrs,
+                tags=self.tags,
+                blueprint=self.blueprint,
+                created_by=self._prov,
+            )
+        )
+
+
+class ModifyEntity(Modifier):
+    def __init__(self, eid: str, attrs=None, tags_add=None, blueprint=None, prov=None):
+        self.eid = eid
+        self.attrs = dict(attrs or {})
+        self.tags_add = set(tags_add or [])
+        self.blueprint = blueprint
+        self._prov = prov
+
+    def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
+        ws = set()
+        for k in self.attrs.keys():
+            ws.add((self.eid, f"attrs.{k}"))
+        if self.tags_add:
+            ws.add((self.eid, "tags"))
+        if self.blueprint is not None:
+            ws.add((self.eid, "blueprint"))
+        return ws
+
+    def apply(self, ir: SceneIR) -> None:
+        e = ir.entities[self.eid]
+        e.attrs.update(self.attrs)
+        e.tags |= self.tags_add
+        if self.blueprint is not None:
+            e.blueprint = self.blueprint
+        e.modified_by.append(self._prov or "unknown")
+
+
+class SetRel(Modifier):
+    def __init__(
+        self, eid: str, rel: RelSpec, heading: Optional[HeadingSpec], prov=None
+    ):
+        self.eid = eid
+        self.rel = rel
+        self.heading = heading
+        self._prov = prov
+
+    def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
+        ws = {(self.eid, "pos")}
+        if self.heading:
+            ws.add((self.eid, "heading"))
+        return ws
+
+    def apply(self, ir: SceneIR) -> None:
+        e = ir.entities[self.eid]
+        e.pos = self.rel
+        if self.heading:
+            e.heading = self.heading
+        e.modified_by.append(self._prov or "unknown")
+
+
+class AddRegionMod(Modifier):
+    def __init__(self, name: str, kind: str, args=None, prov=None):
+        self.name = name
+        self.kind = kind
+        self.args = dict(args or {})
+        self._prov = prov
+
+    def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
+        return {(self.name, "region")}
+
+    def apply(self, ir: SceneIR) -> None:
+        ir.add_region(
+            Region(
+                name=self.name, kind=self.kind, args=self.args, created_by=self._prov
+            )
+        )
+
+
+class AddConstraintMod(Modifier):
+    def __init__(
+        self,
+        expr: Optional[str],
+        strength="hard",
+        ast: Optional["Expr"] = None,
+        prov=None,
+    ):
+        self.expr = expr
+        self.strength = strength
+        self.ast = ast
+        self._prov = prov
+
+    def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
+        key = self.expr if self.expr else str(self.ast)
+        return {("GLOBAL", f"constraint.{key}")}
+
+    def apply(self, ir: SceneIR) -> None:
+        ir.add_constraint(
+            Constraint(
+                expr=self.expr,
+                strength=self.strength,
+                added_by=self._prov,
+                ast=self.ast,
+            )
+        )
+
+
+class RemoveEntity(Modifier):
+    def __init__(self, eid: str, prov: Optional[str] = None):
+        self.eid = eid
+        self._prov = prov
+
+    def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
+        return {(self.eid, "entity")}
+
+    def apply(self, ir: SceneIR) -> None:
+        if self.eid in ir.entities:
+            del ir.entities[self.eid]
+
+
+# =======================
+# Constraint expression AST
+# =======================
+
+
+class Expr:
+    ...
+
+
+@dataclass
+class Ref(Expr):
+    kind: str  # 'entity'|'role'|'region'
+    name: str
+
+    @staticmethod
+    def entity(handle_or_id: Union["Handle", str]) -> "Ref":
+        if isinstance(handle_or_id, Handle):
+            return Ref("entity", f"@{handle_or_id.token}")
+        return Ref("entity", handle_or_id)
+
+    @staticmethod
+    def role(name: str) -> "Ref":
+        return Ref("role", name)
+
+    @staticmethod
+    def region(name: str) -> "Ref":
+        return Ref("region", name)
+
+
+@dataclass
+class Distance(Expr):
+    a: Ref
+    b: Ref
+
+
+@dataclass
+class BetweenInclusive(Expr):
+    lo: Union[float, Range]
+    expr: Expr
+    hi: Union[float, Range]
+
+
+@dataclass
+class GreaterThan(Expr):
+    left: Expr
+    right: Union[float, Range]
+
+
+# =======================
+# Handles & Builder API
+# =======================
+
+
+@dataclass(frozen=True)
+class Handle:
+    token: str  # unique within a concept
+
+
+class IRBuilder:
+    """Collects handle-based actions; CompositionEngine resolves to concrete Modifiers."""
+
+    def __init__(self, concept_id: str):
+        self.concept_id = concept_id
+        self._new_entities: List[
+            Tuple[str, str, Dict[str, Any], Set[str], Optional[str]]
+        ] = []
+        self._setrels: List[Tuple[Handle, RelSpec, Optional[HeadingSpec]]] = []
+        self._regions: List[Tuple[str, str, Dict[str, Any]]] = []
+        self._constraints: List[Tuple[Expr, str]] = []  # (ast, strength)
+        self._mods: List[
+            Tuple[str, Dict[str, Any], Set[str], Optional[str]]
+        ] = []  # (eid, attrs, tags_add, blueprint)
+        self._removes: List[str] = []
+
+    # Entity & relation ops
+    def new_entity(
+        self,
+        cls: str,
+        *,
+        token: str,
+        blueprint: Optional[str] = None,
+        attrs: Optional[Dict[str, Any]] = None,
+        tags: Optional[Iterable[str]] = None,
+    ) -> Handle:
+        h = Handle(token)
+        self._new_entities.append(
+            (token, cls, dict(attrs or {}), set(tags or set()), blueprint)
+        )
+        return h
+
+    def set_rel(
+        self, h: Handle, rel: RelSpec, heading: Optional[HeadingSpec] = None
+    ) -> None:
+        self._setrels.append((h, rel, heading))
+
+    def add_region(
+        self, name: str, kind: str, args: Optional[Dict[str, Any]] = None
+    ) -> None:
+        self._regions.append((name, kind, dict(args or {})))
+
+    def add_constraint(self, expr_ast: Expr, *, strength: str = "hard") -> None:
+        self._constraints.append((expr_ast, strength))
+
+    def modify_entity(
+        self,
+        eid: str,
+        *,
+        attrs: Optional[Dict[str, Any]] = None,
+        tags_add: Optional[Iterable[str]] = None,
+        blueprint: Optional[str] = None,
+    ) -> None:
+        self._mods.append((eid, dict(attrs or {}), set(tags_add or set()), blueprint))
+
+    def remove_entity(self, eid: str) -> None:
+        self._removes.append(eid)
+
+    def finalize(self) -> Dict[str, Any]:
+        return {
+            "concept_id": self.concept_id,
+            "new_entities": self._new_entities,
+            "setrels": self._setrels,
+            "regions": self._regions,
+            "constraints": self._constraints,
+            "mods": self._mods,
+            "removes": self._removes,
+        }
+
+
+# ===========
+# Concepts
+# ===========
+
+
+class Concept:
+    def __init__(
+        self,
+        id: str,
+        name: str,
+        version: str = "1.0",
+        docs: str = "",
+        tags: Optional[Iterable[str]] = None,
+        **params,
+    ):
+        self.id = id
+        self.name = name
+        self.version = version
+        self.docs = docs
+        self.tags = set(tags or [])
+        self.params = params
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        return True
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        raise NotImplementedError
+
+    def prompt_snippets(self) -> List[str]:
+        return []
+
+    # Optional hooks for modify/remove without separate classes
+    def find_targets(self, ir: SceneIR) -> List[str]:
+        # Default: entities originally created by this concept instance
+        return [eid for eid, e in ir.entities.items() if e.created_by == self.id]
+
+    def can_add(self, ir: SceneIR) -> bool:
+        return self.preconditions(ir)
+
+    def can_modify(self, ir: SceneIR, eid: str) -> bool:
+        return True
+
+    def can_remove(self, ir: SceneIR, eid: str) -> bool:
+        return True
+
+    def plan_modify(self, ir: SceneIR, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        # Default modify = remove then add fresh via instantiate
+        b.remove_entity(eid)
+        return self.instantiate(ir, b)
+
+    def plan_remove(self, ir: SceneIR, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        b.remove_entity(eid)
+        return b.finalize()
+
+
+# ===========
+# Linter
+# ===========
+
+
+@dataclass
+class LintIssue:
+    level: str  # 'ERROR'|'WARN'
+    msg: str
+    obj: Optional[str] = None
+    provenance: Optional[str] = None
+
+
+@dataclass
+class CapabilitySet:
+    has_road_direction: bool = False
+    has_regions: bool = True
+    has_soft_constraints: bool = True
+    has_arbitrary_local_frame: bool = False
+
+
+class Linter:
+    def __init__(self, require_budget_per_entity: int = 3):
+        self.require_budget_per_entity = require_budget_per_entity
+
+    def run(self, ir: SceneIR) -> List[LintIssue]:
+        issues: List[LintIssue] = []
+        # L2/L3/E1/E2 checks
+        for e in ir.entities.values():
+            if e.pos:
+                anchors = []
+                if e.pos.op == "between":
+                    a = e.pos.params.get("a")
+                    b = e.pos.params.get("b")
+                    anchors.extend([a, b])
+                else:
+                    anchors.append(e.pos.anchor)
+                for an in anchors:
+                    if an and an not in ir.entities and an not in ir.regions:
+                        issues.append(
+                            LintIssue(
+                                "ERROR",
+                                f"Missing anchor '{an}' for {e.id}",
+                                e.id,
+                                e.created_by,
+                            )
+                        )
+                if e.pos.anchor == e.id:
+                    issues.append(
+                        LintIssue(
+                            "ERROR", f"Self-anchor for {e.id}", e.id, e.created_by
+                        )
+                    )
+                p = e.pos.params
+                if e.pos.op in ("ahead_of", "left_of", "right_of"):
+                    dist = p.get("distance", 0)
+                    v = (dist.min + dist.max) / 2 if isinstance(dist, Range) else dist
+                    if (v is None) or (v <= 0):
+                        issues.append(
+                            LintIssue(
+                                "ERROR",
+                                f"Non-positive distance in {e.pos.op} for {e.id}",
+                                e.id,
+                                e.created_by,
+                            )
+                        )
+                for val in p.values():
+                    if isinstance(val, Range) and val.min > val.max:
+                        issues.append(
+                            LintIssue(
+                                "ERROR",
+                                f"Invalid Range in RelSpec for {e.id}",
+                                e.id,
+                                e.created_by,
+                            )
+                        )
+
+        # L4: anchor cycle topo check (simple Kahn)
+        if self._has_anchor_cycle(ir):
+            issues.append(LintIssue("ERROR", "Anchor cycle detected; cannot topo-sort"))
+
+        # L5: budget per entity (count mentions in constraints)
+        counts: Dict[str, int] = {eid: 0 for eid in ir.entities}
+        for c in ir.constraints:
+            ents = self._constraint_entities(c)
+            for eid in ents:
+                if eid in counts:
+                    counts[eid] += 1
+        for eid, n in counts.items():
+            if n > self.require_budget_per_entity:
+                issues.append(LintIssue("WARN", f"Too many requires for {eid}", eid))
+        return issues
+
+    def _has_anchor_cycle(self, ir: SceneIR) -> bool:
+        graph: Dict[str, Set[str]] = {eid: set() for eid in ir.entities}
+        for e in ir.entities.values():
+            if e.pos:
+                if e.pos.op == "between":
+                    for an in (e.pos.params.get("a"), e.pos.params.get("b")):
+                        if an in ir.entities:
+                            graph[e.id].add(an)
+                else:
+                    an = e.pos.anchor
+                    if an in ir.entities:
+                        graph[e.id].add(an)
+        indeg = {k: 0 for k in graph}
+        for u in graph:
+            for v in graph[u]:
+                indeg[v] += 1
+        q = [n for n, d in indeg.items() if d == 0]
+        seen = 0
+        while q:
+            u = q.pop()
+            seen += 1
+            for v in list(graph[u]):
+                graph[u].remove(v)
+                indeg[v] -= 1
+                if indeg[v] == 0:
+                    q.append(v)
+        return seen != len(graph)
+
+    def _constraint_entities(self, c: Constraint) -> Set[str]:
+        out: set[str] = set()
+        if c.ast:
+            self._collect_ast_entities(c.ast, out)
+        elif c.expr:
+            toks = (
+                c.expr.replace("(", " ")
+                .replace(")", " ")
+                .replace("<", " ")
+                .replace(">", " ")
+                .replace("=", " ")
+                .replace(",", " ")
+                .split()
+            )
+            for token in toks:
+                if token in (
+                    "from",
+                    "to",
+                    "distance",
+                    "and",
+                    "or",
+                    "not",
+                    "require",
+                    "Uniform",
+                    "<=",
+                    "≥",
+                    "≤",
+                ):
+                    continue
+                out.add(token)
+        return out
+
+    def _collect_ast_entities(self, node: Expr, out: set[str]):
+        if isinstance(node, Ref):
+            if node.kind == "entity":
+                out.add(node.name)
+        elif isinstance(node, Distance):
+            self._collect_ast_entities(node.a, out)
+            self._collect_ast_entities(node.b, out)
+        elif isinstance(node, BetweenInclusive):
+            self._collect_ast_entities(node.expr, out)
+        elif isinstance(node, GreaterThan):
+            self._collect_ast_entities(node.left, out)
+
+
+# ===================
+# Emitters & degrade
+# ===================
+
+
+@dataclass
+class Degradation:
+    what: str
+    from_form: str
+    to_form: str
+    why: str
+    provenance: Optional[str] = None
+
+
+@dataclass
+class EmitResult:
+    artifact: str
+    degradations: List[Degradation]
+
+
+class ScenicEmitter:
+    def __init__(
+        self,
+        capabilities: CapabilitySet,
+        header_map: str = "Town01",
+        header_path: Optional[str] = None,
+    ):
+        self.cap = capabilities
+        self.header_map = header_map
+        self.header_path = (
+            header_path or f"../../Scenic/assets/maps/CARLA/{header_map}.xodr"
+        )
+
+    # NEW: simple preset mapper for CARLA “param weather”
+    def _map_weather_preset(
+        self, weather: Optional[str], tod: Optional[str]
+    ) -> Optional[str]:
+        if not weather or not tod:
+            return None
+        w = weather.lower()
+        t = tod.lower()
+        table = {
+            ("clear", "day"): "ClearNoon",
+            ("overcast", "day"): "CloudyNoon",
+            ("wet", "day"): "WetNoon",
+            ("rain", "day"): "MidRainyNoon",
+            ("clear", "dusk"): "ClearSunset",
+            ("overcast", "dusk"): "CloudySunset",
+            ("wet", "dusk"): "WetSunset",
+            ("rain", "dusk"): "MidRainSunset",
+        }
+        return table.get((w, t), None)
+
+    # NEW: compute a weather param line, if available
+    def _weather_line(self, ir: SceneIR) -> Optional[str]:
+        ego = ir.entities.get("ego")
+        if not ego:
+            return None
+        # highest precedence: explicit preset
+        preset = ego.attrs.get("weather_preset")
+        if not preset:
+            preset = self._map_weather_preset(
+                ego.attrs.get("weather"), ego.attrs.get("time_of_day")
+            )
+        return f"param weather = '{preset}'" if preset else None
+
+    def lower_and_render(self, ir: SceneIR) -> EmitResult:
+        lines: List[str] = []
+        dgs: List[Degradation] = []
+        lines.append(f"param map = localPath('{self.header_path}')")
+        lines.append(f"param carla_map = '{self.header_map}'")
+
+        # NEW: emit weather preset if present
+        wline = self._weather_line(ir)
+        if wline:
+            lines.append(wline)
+
+        lines.append("model scenic.simulators.carla.model")
+        lines.append("")
+        # Regions (as comments for now)
+        for r in ir.regions.values():
+            lines.append(
+                f"# region {r.name}: kind={r.kind} args={r.args}  # concept: {r.created_by}"
+            )
+        if ir.regions:
+            lines.append("")
+
+        # Emit entities (ego first)
+        order = sorted(ir.entities.keys(), key=lambda k: (k != "ego", k))
+        for eid in order:
+            e = ir.entities[eid]
+            ctor = f"new {self._map_class(e.cls)}"
+            if e.blueprint:
+                ctor += f' with blueprint "{e.blueprint}"'
+            provenance = e.created_by or ""
+            mods = f"; mods:{','.join(e.modified_by)}" if e.modified_by else ""
+            if e.pos or e.heading:
+                lines.append(f"{eid} = {ctor},  # concept: {provenance}{mods}")
+                specs = []
+                if e.pos:
+                    s, dg = self._pos_to_scenic(e.pos, provenance)
+                    specs.append(s)
+                    dgs.extend(dg)
+                if e.heading:
+                    hs, hdg = self._heading_to_scenic(e.heading, provenance)
+                    if hs:
+                        specs.append(hs)
+                    dgs.extend(hdg)
+                if specs:
+                    lines.append("    " + ",\n    ".join(specs))
+                lines.append("")
+            else:
+                lines.append(f"{eid} = {ctor}  # concept: {provenance}")
+                lines.append("")
+
+        # Constraints
+        for c in ir.constraints:
+            s = self._constraint_to_scenic(c)
+            if c.strength == "hard":
+                lines.append(f"require {s}  # concept: {c.added_by}")
+            else:
+                lines.append(f"# soft: {s}  # concept: {c.added_by}")
+        return EmitResult("\n".join(lines), dgs)
+
+    # UPDATED: include traffic signal & obstruction pseudo-classes
+    def _map_class(self, cls: str) -> str:
+        return {
+            "Car": "Car",
+            "Pedestrian": "Pedestrian",
+            "StopSign": "Prop",
+            "Prop": "Prop",
+            "TrafficSignalRed": "Prop",
+            "TrafficSignalYellow": "Prop",
+            "TrafficSignalGreen": "Prop",
+            "ObstructionBox": "Prop",
+        }.get(cls, "Object")
+
+    def _u(self, v: Any) -> str:
+        if isinstance(v, Range):
+            return f"Uniform({v.min}, {v.max})"
+        return str(v)
+
+    def _pos_to_scenic(
+        self, rel: RelSpec, prov: Optional[str]
+    ) -> Tuple[str, List[Degradation]]:
+        dg: List[Degradation] = []
+        anchor = rel.anchor
+        p = rel.params
+        if rel.op == "ahead_of":
+            dist = self._u(p.get("distance", 1.0))
+            return (f"ahead of {anchor} by {dist}", dg)
+        if rel.op == "left_of" or rel.op == "right_of":
+            dist = self._u(p.get("distance", 1.0))
+            side = "left" if rel.op == "left_of" else "right"
+            return (f"{side} of {anchor} by {dist}", dg)
+        if rel.op == "offset_along":
+            lat = self._u(p.get("lateral", 0))
+            lon = self._u(p.get("longitudinal", 0))
+            if self.cap.has_road_direction:
+                return (
+                    f"offset along roadDirection by ({lat}, {lon}) relative to {anchor}",
+                    dg,
+                )
+            else:
+                dg.append(
+                    Degradation(
+                        "offset_along",
+                        "roadDirection",
+                        "offset by (anchor frame)",
+                        "roadDirection unsupported",
+                        prov,
+                    )
+                )
+                return (f"offset by ({lat}, {lon}, 0) relative to {anchor}", dg)
+        if rel.op == "offset_by":
+            dx = self._u(p.get("dx", 0))
+            dy = self._u(p.get("dy", 0))
+            dz = self._u(p.get("dz", 0))
+            return (f"offset by ({dx}, {dy}, {dz}) relative to {anchor}", dg)
+        if rel.op == "in_region":
+            reg = p.get("region")
+            return (f"position in {reg}", dg)
+        if rel.op == "between":
+            a = p.get("a")
+            b = p.get("b")
+            meters = self._u(p.get("meters", 0))
+            return (f"# between {a} and {b} at ~{meters}m from {a}", dg)
+        return (f"# Unsupported RelSpec '{rel.op}'", dg)
+
+    def _heading_to_scenic(
+        self, hs: HeadingSpec, prov: Optional[str]
+    ) -> Tuple[Optional[str], List[Degradation]]:
+        dg: List[Degradation] = []
+        if hs.kind == "facing_road":
+            if self.cap.has_road_direction:
+                return ("facing roadDirection", dg)
+            else:
+                dg.append(
+                    Degradation(
+                        "heading",
+                        "facing_road",
+                        "omitted",
+                        "roadDirection unsupported",
+                        prov,
+                    )
+                )
+                return (None, dg)
+        if hs.kind == "facing_anchor":
+            return (f"facing {hs.value}", dg)
+        if hs.kind == "relative_deg":
+            return (f"with heading {hs.value}", dg)
+        return (None, dg)
+
+    def _constraint_to_scenic(self, c: Constraint) -> str:
+        if c.ast:
+            return self._ast_to_scenic(c.ast)
+        return c.expr or ""
+
+
+# =====================
+# Utility helpers
+# =====================
+
+
+def choose_blueprint(
+    params: Dict[str, Any],
+    *,
+    default: Optional[str] = None,
+    default_choices: Optional[List[str]] = None,
+) -> Optional[str]:
+    """Generic helper to choose a blueprint.
+
+    Priority:
+    1) explicit params['blueprint']
+    2) random choice from params['blueprint_choices'] if provided
+    3) `default` if provided
+    4) random choice from `default_choices` if provided
+    Returns None if nothing chosen.
+    """
+    if not isinstance(params, dict):
+        return default or (random.choice(default_choices) if default_choices else None)
+    if "blueprint" in params and params["blueprint"]:
+        return params["blueprint"]
+    if "blueprint_choices" in params and params["blueprint_choices"]:
+        choices = list(params["blueprint_choices"])  # type: ignore
+        if choices:
+            # Use system RNG to avoid predictability even if global RNG is seeded
+            return secrets.choice(choices)
+    if default:
+        return default
+    if default_choices:
+        return secrets.choice(default_choices)
+    return None
+
+
+class BlueprintChoiceMixin:
+    """Mixin for concepts to support user-driven blueprint selection.
+
+    Users can:
+    - set params['blueprint'] for fixed choice
+    - set params['blueprint_choices'] to provide a candidate set
+    - define `available_blueprints` on the concept class/instance
+    Selection uses a cryptographically strong RNG (secrets) to avoid coupling to demo seeds.
+    """
+
+    available_blueprints: Optional[List[str]] = None
+
+    def pick_blueprint(
+        self,
+        *,
+        default: Optional[str] = None,
+        default_choices: Optional[List[str]] = None,
+    ) -> Optional[str]:
+        choices = (
+            self.params.get("blueprint_choices")
+            or self.available_blueprints
+            or default_choices
+        )
+        return choose_blueprint(self.params, default=default, default_choices=choices)
+
+
+class CountBoundMixin:
+    """Helpers for preconditions to count filtered entities."""
+
+    def count_entities(
+        self,
+        ir: SceneIR,
+        *,
+        tag: Optional[str] = None,
+        cls: Optional[str] = None,
+        attrs: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        n = 0
+        for e in ir.entities.values():
+            if cls and e.cls != cls:
+                continue
+            if tag and tag not in e.tags:
+                continue
+            if attrs:
+                ok = True
+                for k, v in attrs.items():
+                    if e.attrs.get(k) != v:
+                        ok = False
+                        break
+                if not ok:
+                    continue
+            n += 1
+        return n
+
+    def under_max(self, ir: SceneIR, max_count: int, **filters) -> bool:
+        return self.count_entities(ir, **filters) < max_count
+
+    def _ast_to_scenic(self, node: Expr) -> str:
+        if isinstance(node, BetweenInclusive):
+            lo = self._u(node.lo)
+            hi = self._u(node.hi)
+            inner = self._ast_to_scenic(node.expr)
+            return f"{lo} <= ({inner}) <= {hi}"
+        if isinstance(node, Distance):
+            a = self._ref_to_name(node.a)
+            b = self._ref_to_name(node.b)
+            return f"distance from {a} to {b}"
+        if isinstance(node, Ref):
+            return self._ref_to_name(node)
+        if isinstance(node, GreaterThan):
+            return f"{self._ast_to_scenic(node.left)} > {self._u(node.right)}"
+        return str(node)
+
+    def _ref_to_name(self, r: Ref) -> str:
+        if r.kind == "role" or r.kind == "region":
+            return r.name
+        return r.name
+
+
+class PromptEmitter:
+    def lower_and_render(self, ir: SceneIR) -> EmitResult:
+        lines: List[str] = []
+        lines.append("Scene description:")
+        lines.append("Entities:")
+        for e in ir.entities.values():
+            bp = f" (blueprint {e.blueprint})" if e.blueprint else ""
+            lines.append(f"- {e.id}: a {e.cls}{bp}")
+        rels = []
+        for e in ir.entities.values():
+            if e.pos:
+                rels.append(self._rel_to_text(e.id, e.pos))
+        if rels:
+            lines.append("Relations:")
+            for r in rels:
+                lines.append(f"- {r}")
+        if ir.constraints:
+            hard = [
+                self._constraint_to_text(c)
+                for c in ir.constraints
+                if c.strength == "hard"
+            ]
+            soft = [
+                self._constraint_to_text(c)
+                for c in ir.constraints
+                if c.strength != "hard"
+            ]
+            if hard:
+                lines.append("Hard constraints: " + "; ".join(hard))
+            if soft:
+                lines.append("Soft preferences: " + "; ".join(soft))
+        return EmitResult("\n".join(lines), [])
+
+    def _rel_to_text(self, eid: str, rel: RelSpec) -> str:
+        p = rel.params
+
+        def v(x):
+            return f"{x.min}–{x.max}" if isinstance(x, Range) else x
+
+        if rel.op == "ahead_of":
+            dist = v(p.get("distance", 0))
+            return f"{eid} is {dist}m ahead of {rel.anchor}"
+        if rel.op in ("left_of", "right_of"):
+            dist = v(p.get("distance", 0))
+            side = rel.op.replace("_", " ")
+            return f"{eid} is {dist}m {side} {rel.anchor}"
+        if rel.op == "offset_along":
+            lon = v(p.get("longitudinal", 0))
+            lat = v(p.get("lateral", 0))
+            return (
+                f"{eid} is {lon}m ahead and {lat}m lateral of {rel.anchor} "
+                "(road frame)"
+            )
+        if rel.op == "offset_by":
+            dx_val = v(p.get("dx", 0))
+            dy_val = v(p.get("dy", 0))
+            return (
+                f"{eid} is offset by (dx={dx_val}, dy={dy_val}) relative to"
+                f" {rel.anchor}"
+            )
+        if rel.op == "in_region":
+            return f"{eid} is in region {p.get('region')}"
+        if rel.op == "between":
+            a_pt = p.get("a")
+            b_pt = p.get("b")
+            meters = v(p.get("meters", 0))
+            return (
+                f"{eid} is between {a_pt} and {b_pt} at {meters}m from {a_pt}"
+            )
+        return f"{eid} uses relation {rel.op} wrt {rel.anchor}"
+
+    def _constraint_to_text(self, c: Constraint) -> str:
+        if c.ast:
+            # very small pretty-printer
+            if isinstance(c.ast, BetweenInclusive) and isinstance(c.ast.expr, Distance):
+                a = c.ast.expr.a.name
+                b = c.ast.expr.b.name
+                lo = c.ast.lo.min if isinstance(c.ast.lo, Range) else c.ast.lo
+                hi = c.ast.hi.max if isinstance(c.ast.hi, Range) else c.ast.hi
+                return f"{lo} ≤ dist({a},{b}) ≤ {hi}"
+        return c.expr or ""
+
+
+# =====================
+# Heuristic positions (for rule evaluation)
+# =====================
+
+
+class HeuristicGeom:
+    """Tiny, non-solving position estimator in ego-local frame: x = forward, y = right."""
+
+    @staticmethod
+    def _mid(v: Union[float, Range]) -> float:
+        return (v.min + v.max) / 2 if isinstance(v, Range) else float(v)
+
+    @classmethod
+    def get(cls, ir: SceneIR, eid: str, visited=None) -> Optional[Tuple[float, float]]:
+        if visited is None:
+            visited = set()
+        if eid in visited:
+            return None
+        visited.add(eid)
+        if eid == "ego":
+            return (0.0, 0.0)
+        e = ir.entities.get(eid)
+        if not e or not e.pos:
+            return None
+        # anchor or region
+        anchor = e.pos.anchor
+        if anchor in ir.entities:
+            ax, ay = cls.get(ir, anchor, visited) or (0.0, 0.0)
+        else:
+            ax, ay = (0.0, 0.0)  # unknown region; default origin
+        op = e.pos.op
+        p = e.pos.params
+        if op == "ahead_of":
+            d = cls._mid(p.get("distance", 0))
+            return (ax + d, ay)
+        if op == "left_of":
+            d = cls._mid(p.get("distance", 0))
+            return (ax, ay + d)
+        if op == "right_of":
+            d = cls._mid(p.get("distance", 0))
+            return (ax, ay - d)
+        if op == "offset_along":
+            lat = cls._mid(p.get("lateral", 0))
+            lon = cls._mid(p.get("longitudinal", 0))
+            return (ax + lon, ay + lat)
+        if op == "offset_by":
+            dx = cls._mid(p.get("dx", 0))
+            dy = cls._mid(p.get("dy", 0))
+            return (ax + dx, ay + dy)
+        return (ax, ay)
+
+
+# =====================
+# Rule Engine (symbolic)
+# =====================
+
+
+@dataclass
+class Rule:
+    name: str
+    priority: int
+    preconditions: List[Dict[str, Any]]
+    question_templates: List[str]
+    expected_answer: str
+    evaluation_method: str = "answer-in-response"
+
+
+class QueryEngine:
+    def _fill_params(self, params, ctx):
+        out = {}
+        for k, v in params.items():
+            out[k] = ctx[v] if isinstance(v, str) and v in ctx else v
+        return out
+
+    def _match_entity(
+        self,
+        e: Entity,
+        *,
+        type: Optional[str] = None,
+        id: Optional[str] = None,
+        blueprint: Optional[str] = None,
+        tag: Optional[str] = None,
+        attrs: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        if type and e.cls != type:
+            return False
+        if id and e.id != id:
+            return False
+        if blueprint and e.blueprint != blueprint:
+            return False
+        if tag and tag not in e.tags:
+            return False
+        if attrs:
+            for k, v in attrs.items():
+                if e.attrs.get(k) != v:
+                    return False
+        return True
+
+    def _first_entity(self, ir: SceneIR, **filters) -> Optional[Entity]:
+        for e in ir.entities.values():
+            if self._match_entity(e, **filters):
+                return e
+        return None
+
+    def _get_pos(
+        self, ir: SceneIR, ent: Union[Entity, str]
+    ) -> Optional[Tuple[float, float]]:
+        eid = ent.id if isinstance(ent, Entity) else ent
+        return HeuristicGeom.get(ir, eid)
+
+    def eval(
+        self, ir: SceneIR, qtype: str, params: Dict[str, Any], ctx: Dict[str, Any]
+    ) -> Any:
+        p = self._fill_params(params, ctx)
+        if qtype == "find_entity":
+            # Supported filters: type, id, blueprint, tag, attrs
+            return self._first_entity(
+                ir,
+                type=p.get("type"),
+                id=p.get("id"),
+                blueprint=p.get("blueprint"),
+                tag=p.get("tag"),
+                attrs=p.get("attrs"),
+            )
+        if qtype == "is_ahead_of":
+            a, b = p["entity_a"], p["entity_b"]
+            pa = self._get_pos(ir, a)
+            pb = self._get_pos(ir, b)
+            return pa is not None and pb is not None and pa[0] > pb[0]
+        if qtype == "is_near":
+            a, b, maxd = p["entity_a"], p["entity_b"], p["max_distance"]
+            pa = self._get_pos(ir, a)
+            pb = self._get_pos(ir, b)
+            if pa is None or pb is None:
+                return False
+            dx = pa[0] - pb[0]
+            dy = pa[1] - pb[1]
+            return math.hypot(dx, dy) < maxd
+        return False
+
+
+class RuleEngine:
+    def __init__(self, rules: List[Rule]):
+        self.rules = rules
+        self.qe = QueryEngine()
+
+    def match(self, ir: SceneIR) -> List[Dict[str, Any]]:
+        matches = []
+        for r in sorted(self.rules, key=lambda x: x.priority):
+            ctx = {"ego": ir.entities.get("ego")}
+            ok = True
+            for pre in r.preconditions:
+                q = pre["query"]
+                params = pre.get("params", {})
+                res = self.qe.eval(ir, q, params, ctx)
+                negate = bool(pre.get("not", False))
+                truthy = bool(res)
+                if negate:
+                    truthy = not truthy
+                if not truthy:
+                    ok = False
+                    break
+                # Only bind when non-negated and we have an entity-like result
+                if ("as" in pre) and (not negate) and res:
+                    ctx[pre["as"]] = res
+            if ok:
+                matches.append(
+                    {
+                        "rule": r.name,
+                        "question": r.question_templates[0],
+                        "answer": r.expected_answer,
+                        "evaluation_method": r.evaluation_method,
+                    }
+                )
+        return matches
+
+
+def collect_prompt_snippets(ir: SceneIR, concepts: List[Concept]) -> List[str]:
+    # Scene-level prompts are intentionally omitted; only concept-defined snippets are used.
+    _ = ir
+    snippets: List[str] = []
+    for concept in concepts:
+        snippets.extend(concept.prompt_snippets())
+    return snippets
+
+
+# =====================
+# Composition Engine
+# =====================
+
+
+@dataclass
+class DegradationLog:
+    entries: List[Degradation] = field(default_factory=list)
+
+    def add_all(self, ds: List[Degradation]):
+        self.entries.extend(ds)
+
+
+@dataclass
+class ComposeResult:
+    ir: SceneIR
+    lint: List[LintIssue]
+    artifact: Optional[str]
+    emitter: str
+    degradations: DegradationLog
+    rules_matched: Optional[List[Dict[str, str]]] = None
+
+
+class CompositionEngine:
+    def __init__(
+        self,
+        emitter: Union[ScenicEmitter, PromptEmitter],
+        linter: Optional[Linter] = None,
+        rule_engine: Optional[RuleEngine] = None,
+    ):
+        self.emitter = emitter
+        self.linter = linter or Linter()
+        self.rule_engine = rule_engine
+
+    def apply_concepts(
+        self, concepts: List[Concept], base_ir: Optional[SceneIR] = None
+    ) -> SceneIR:
+        ir = base_ir or SceneIR()
+        if "ego" not in ir.entities:
+            ir.add_entity(
+                Entity(
+                    id="ego",
+                    cls="Car",
+                    blueprint="vehicle.lincoln.mkz_2017",
+                    created_by="base",
+                )
+            )
+        for c in concepts:
+            if not c.preconditions(ir):
+                continue
+            builder = IRBuilder(c.id)
+            plan = c.instantiate(ir, builder)
+            self._realize_plan(ir, c.id, plan)
+        return ir
+
+    def _realize_plan(self, ir: SceneIR, cid: str, plan: Dict[str, Any]) -> None:
+        token_to_id: Dict[str, str] = {}
+        writes: Set[Tuple[str, str]] = set()
+
+        # Phase 1: allocate ids and add entities
+        for token, cls, attrs, tags, blueprint in plan.get("new_entities", []):
+            eid = ir.ensure_entity_id(cls)
+            token_to_id[token] = eid
+            mod = AddEntity(
+                eid, cls, attrs=attrs, tags=tags, blueprint=blueprint, created_by=cid
+            )
+            writes |= mod.write_set(ir)
+            mod.apply(ir)
+
+        # Phase 2: set relations
+        for h, rel, heading in plan.get("setrels", []):
+            eid = token_to_id[h.token]  # resolve handle
+            # resolve anchor if it's a handle
+            anchor = rel.anchor
+            if isinstance(anchor, Handle):
+                anchor = token_to_id[anchor.token]
+            rel2 = RelSpec(
+                anchor=str(anchor), op=rel.op, frame=rel.frame, params=rel.params
+            )
+            mod = SetRel(eid, rel2, heading, prov=cid)
+            writes |= mod.write_set(ir)
+            mod.apply(ir)
+
+        # Phase 2.5: modify entities
+        for eid, attrs, tags_add, blueprint in plan.get("mods", []):
+            mod = ModifyEntity(
+                eid, attrs=attrs, tags_add=tags_add, blueprint=blueprint, prov=cid
+            )
+            writes |= mod.write_set(ir)
+            mod.apply(ir)
+
+        # Phase 3: regions
+        for name, kind, args in plan.get("regions", []):
+            mod = AddRegionMod(name, kind, args=args, prov=cid)
+            writes |= mod.write_set(ir)
+            mod.apply(ir)
+
+        # Phase 4: constraints (AST with handles → concrete ids)
+        for ast, strength in plan.get("constraints", []):
+            ast_concrete = self._resolve_ast(ast, token_to_id)
+            mod = AddConstraintMod(
+                expr=None, strength=strength, ast=ast_concrete, prov=cid
+            )
+            writes |= mod.write_set(ir)
+            mod.apply(ir)
+
+        # Phase 5: removals
+        for eid in plan.get("removes", []):
+            mod = RemoveEntity(eid, prov=cid)
+            writes |= mod.write_set(ir)
+            mod.apply(ir)
+
+        if writes:
+            prev = ir.concept_writes.get(cid, set())
+            ir.concept_writes[cid] = prev | writes
+
+    def _resolve_ast(self, node: Expr, tok2id: Dict[str, str]) -> Expr:
+        if isinstance(node, Ref):
+            if node.kind == "entity" and node.name.startswith("@"):
+                token = node.name[1:]
+                return Ref.entity(tok2id[token])
+            return node
+        if isinstance(node, Distance):
+            return Distance(
+                a=self._resolve_ast(node.a, tok2id), b=self._resolve_ast(node.b, tok2id)
+            )
+        if isinstance(node, BetweenInclusive):
+            return BetweenInclusive(
+                lo=node.lo, expr=self._resolve_ast(node.expr, tok2id), hi=node.hi
+            )
+        if isinstance(node, GreaterThan):
+            return GreaterThan(
+                left=self._resolve_ast(node.left, tok2id), right=node.right
+            )
+        return node
+
+    def emit(self, ir: SceneIR) -> ComposeResult:
+        lint = self.linter.run(ir)
+        out = self.emitter.lower_and_render(ir)
+        matches = self.rule_engine.match(ir) if self.rule_engine else None
+        return ComposeResult(
+            ir=ir,
+            lint=lint,
+            artifact=out.artifact,
+            emitter=self.emitter.__class__.__name__,
+            degradations=DegradationLog(out.degradations),
+            rules_matched=matches,
+        )
+
+
+class SetEnvironment(Concept):
+    """Sets global environment attributes."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        # We apply environment settings as attributes to a special 'ego' entity.
+        # The emitter can then look for these attributes to set global params.
+        weather = self.params.get("weather", "clear")
+        time_of_day = self.params.get("time", "day")
+        b.modify_entity("ego", attrs={"weather": weather, "time_of_day": time_of_day})
+        return b.finalize()
+
+
+class AddRoadsideProp(Concept):
+    """Places a static prop on the road shoulder ahead of an anchor."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        dist = self.params.get("distance", Range(40, 50))
+        blueprint = self.params.get("blueprint", "static.prop.streetbarrier")
+        token = self.params.get("token", "prop")
+
+        prop = b.new_entity("Prop", token=token, blueprint=blueprint)
+        b.set_rel(
+            prop,
+            RelSpec(
+                anchor="ego",
+                op="offset_along",
+                frame="road",
+                params={"longitudinal": dist, "lateral": 3.5},
+            ),
+            heading=HeadingSpec("facing_road"),
+        )
+        return b.finalize()
+
+
+class AddPedestrian(Concept):
+    """Places a pedestrian near a given anchor."""
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        anchor_id = self.params.get("anchor", "")
+        return anchor_id in ir.entities
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        anchor_id = self.params.get("anchor")
+        ped = b.new_entity("Pedestrian", token="ped")
+        b.set_rel(
+            ped,
+            RelSpec(anchor=anchor_id, op="left_of", params={"distance": Range(1, 2.5)}),
+            heading=HeadingSpec("facing_anchor", value="ego"),
+        )
+        return b.finalize()
+
+
+class AddOccluder(Concept):
+    """Places a large vehicle to block the view between two entities."""
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target_id = self.params.get("target", "")
+        return "ego" in ir.entities and target_id in ir.entities
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        target_id = self.params.get("target")
+        occluder = b.new_entity(
+            "Car", token="occluder", blueprint="vehicle.carlamotors.carlacola"
+        )  # A large truck
+        b.set_rel(
+            occluder,
+            # Use the 'between' operator to place it halfway.
+            RelSpec(
+                anchor="ego",
+                op="between",
+                params={"a": "ego", "b": target_id, "meters": 15},
+            ),
+            heading=HeadingSpec("facing_road"),
+        )
+        return b.finalize()
+
+
+class AddEmergencyVehicle(Concept):
+    """Places a stopped emergency vehicle on the shoulder with lights on."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        dist = self.params.get("distance", Range(50, 70))
+        ev = b.new_entity(
+            "Car",
+            token="ambulance",
+            blueprint="vehicle.ford.ambulance",
+            attrs={"lights": "on"},
+        )
+        b.set_rel(
+            ev,
+            RelSpec(
+                anchor="ego",
+                op="offset_along",
+                frame="road",
+                params={"longitudinal": dist, "lateral": 3.5},
+            ),
+            heading=HeadingSpec("facing_road"),
+        )
+        return b.finalize()
+
+
+class AddLaneIntrusion(Concept):
+    """Places a row of cones ahead of the ego, as requested."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        num_cones = self.params.get("count", 4)
+        for i in range(num_cones):
+            cone = b.new_entity(
+                "Prop", token=f"cone{i}", blueprint="static.prop.trafficcone01"
+            )
+            # Place cones simply ahead of the ego and slightly to the side.
+            # Scenic's solver will handle placing them on the road surface.
+            b.set_rel(
+                cone,
+                RelSpec(
+                    anchor="ego",
+                    op="offset_by",
+                    frame="anchor",
+                    params={"dx": 1.5, "dy": 20 + i * 5},
+                ),
+            )
+        return b.finalize()
+
+
+class AddPropDirectlyAhead(Concept):
+    """A simpler concept that places a prop directly ahead of the ego."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        dist = self.params.get("distance", Range(40, 50))
+        token = self.params.get("token", "prop")
+
+        prop = b.new_entity("Prop", token=token, blueprint="static.prop.streetbarrier")
+        b.set_rel(
+            prop,
+            # This uses a simple 'ahead_of' op, which is purely agent-relative.
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+            heading=HeadingSpec("facing_road"),
+        )
+        return b.finalize()
+
+
+class AddPedestrianToSideOfEgo(Concept):
+    """Place a pedestrian on the sidewalk to the ego's right."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        ped = b.new_entity("Pedestrian", token="ped")
+        b.set_rel(
+            ped,
+            # This uses a simple 'right_of' op relative to the ego.
+            RelSpec(anchor="ego", op="right_of", params={"distance": 4.5}),
+            heading=HeadingSpec("facing_anchor", value="ego"),
+        )
+        return b.finalize()
+
+
+class AddSideTraffic(Concept):
+    """Places a car in an adjacent lane relative to the ego."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        side = self.params.get("side", "right")
+        blueprint = self.params.get("blueprint", "vehicle.bmw.grandtourer")
+
+        car = b.new_entity("Car", token="sidetraffic", blueprint=blueprint)
+
+        # Place it slightly behind but to the side, a common starting point.
+        pos_spec = RelSpec(
+            anchor="ego",
+            op="offset_by",  # Using offset_by for simple agent-relative X/Y placement
+            params={"dx": 3.5 if side == "right" else -3.5, "dy": Range(-5, 5)},
+        )
+        b.set_rel(car, pos_spec, heading=HeadingSpec("facing_road"))
+        return b.finalize()
+
+
+class AddVehicleBehind(Concept):
+    """Places a vehicle directly behind the ego in the same lane."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        blueprint = self.params.get("blueprint", "vehicle.ford.ambulance")
+        vehicle = b.new_entity(
+            "Car",
+            token="follower",
+            blueprint=blueprint,
+            attrs=self.params.get("attrs", {}),
+        )
+
+        pos_spec = RelSpec(
+            anchor="ego",
+            op="offset_by",
+            params={"dx": 0, "dy": Range(-20, -15)},  # Negative 'dy' is behind
+        )
+        b.set_rel(vehicle, pos_spec, heading=HeadingSpec("facing_road"))
+        return b.finalize()
+
+
+class AddObstacleAhead(Concept):
+    """Places a generic obstacle prop ahead of a specified anchor."""
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        return self.params.get("anchor", "ego") in ir.entities
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        anchor = self.params.get("anchor", "ego")
+        dist = self.params.get("distance", Range(15, 25))
+
+        obstacle = b.new_entity(
+            "Prop", token="obstacle", blueprint="static.prop.streetbarrier"
+        )
+        b.set_rel(
+            obstacle, RelSpec(anchor=anchor, op="ahead_of", params={"distance": dist})
+        )
+        return b.finalize()
+
+
+class SetEgoAsAmbulance(Concept):
+    """Changes the ego's blueprint and adds a 'lights on' attribute."""
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        b.modify_entity(
+            "ego", attrs={"lights": "on"}, blueprint="vehicle.ford.ambulance"
+        )
+        return b.finalize()
+
+
+# =======================================================
+# NEW/UPDATED RULES & MAIN EXECUTION
+# =======================================================
+
+# This KB would be added to the main script to enable the RuleEngine
+NEW_KB = [
+    Rule(
+        name="Occluded Stop Sign",
+        priority=1,
+        preconditions=[
+            {
+                "query": "find_entity",
+                "params": {"type": "Prop", "blueprint": "static.prop.streetbarrier"},
+                "as": "sign",
+            },
+            {
+                "query": "find_entity",
+                "params": {"type": "Car", "blueprint": "vehicle.carlamotors.carlacola"},
+                "as": "occluder",
+            },
+            {
+                "query": "is_ahead_of",
+                "params": {"entity_a": "sign", "entity_b": "occluder"},
+            },
+            {
+                "query": "is_ahead_of",
+                "params": {"entity_a": "occluder", "entity_b": "ego"},
+            },
+        ],
+        question_templates=["What is the primary hazard in this scene?"],
+        expected_answer="A stop sign that is partially occluded by a large truck.",
+    ),
+    Rule(
+        name="Move Over Law - Rain",
+        priority=2,
+        preconditions=[
+            {
+                "query": "find_entity",
+                "params": {"type": "Car", "blueprint": "vehicle.ford.ambulance"},
+                "as": "ev",
+            },
+        ],
+        question_templates=[
+            "What is required when approaching a stopped emergency vehicle in the rain?"
+        ],
+        expected_answer="Slow down significantly and move over a lane if safe to do so.",
+    ),
+    Rule(
+        name="Vehicle in Blind Spot",
+        priority=2,
+        preconditions=[
+            {"query": "find_entity", "params": {"type": "Car"}, "as": "other_car"},
+            {
+                "query": "is_near",
+                "params": {
+                    "entity_a": "other_car",
+                    "entity_b": "ego",
+                    "max_distance": 10,
+                },
+            },
+        ],
+        question_templates=[
+            "What potential hazard exists in an adjacent lane?"
+        ],
+        expected_answer="A vehicle is present in or near the ego's blind spot.",
+    ),
+    Rule(
+        name="Emergency Vehicle Approaching From Rear",
+        priority=1,
+        preconditions=[
+            {
+                "query": "find_entity",
+                "params": {"type": "Car", "blueprint": "vehicle.ford.ambulance"},
+                "as": "ev",
+            },
+        ],
+        question_templates=[
+            "An emergency vehicle is approaching from behind. What is the correct procedure?"
+        ],
+        expected_answer="Pull over to the right and stop to allow the vehicle to pass.",
+    ),
+    Rule(
+        name="Obstacle in Path",
+        priority=1,
+        preconditions=[
+            {"query": "find_entity", "params": {"type": "Prop"}, "as": "prop"},
+            {"query": "is_ahead_of", "params": {"entity_a": "prop", "entity_b": "ego"}},
+            {
+                "query": "is_near",
+                "params": {"entity_a": "prop", "entity_b": "ego", "max_distance": 30},
+            },
+        ],
+        question_templates=["What is the primary hazard directly ahead?"],
+        expected_answer="There is a static obstacle in the current lane of travel.",
+    ),
+]

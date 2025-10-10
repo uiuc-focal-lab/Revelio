@@ -1,0 +1,264 @@
+from __future__ import annotations
+
+import logging
+import random
+import shutil
+import time
+from pathlib import Path
+from typing import Any, Dict
+
+import numpy as np
+from PIL import Image
+
+from .capture_ego import capture_frames_for_ego
+from .carla_manager import ensure_carla_running
+from .scenic_runner import start_scenic_process, stop_scenic_process
+from .utils import clean_keep_frame
+
+logger = logging.getLogger("scenic_worker")
+
+
+def _wait_for_frame(
+    frames_dir: Path, target_index: int, timeout: float, scenic_proc
+) -> Path | None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        frames = sorted(frames_dir.glob("ego_*.png"))
+        if len(frames) >= target_index:
+            return frames[target_index - 1]
+        if scenic_proc.poll() is not None:
+            frames = sorted(frames_dir.glob("ego_*.png"))
+            if len(frames) >= target_index:
+                return frames[target_index - 1]
+            break
+        time.sleep(0.05)
+    return None
+
+
+def _wait_for_complete(path: Path, timeout: float = 5.0) -> bool:
+    deadline = time.time() + timeout
+    last_size = -1
+    while time.time() < deadline:
+        if path.exists():
+            size = path.stat().st_size
+            if size > 0 and size == last_size:
+                return True
+            last_size = size
+        time.sleep(0.05)
+    return False
+
+
+def run_scenic_worker(in_queue, out_queue):
+    while True:
+        message: Dict[str, Any] = in_queue.get()
+        cmd = message.get("cmd")
+        if cmd == "shutdown":
+            break
+        if cmd != "run":
+            continue
+
+        task_id = message["task_id"]
+        cfg = message["config"]
+        try:
+            _execute_task(task_id, cfg, out_queue)
+        except Exception as exc:
+            logger.exception("Scenic worker task failed")
+            out_queue.put(
+                {
+                    "task_id": task_id,
+                    "type": "error",
+                    "message": str(exc),
+                }
+            )
+
+
+def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
+    scenic_path = Path(cfg["scenic_path"])
+    run_dir = Path(cfg["run_dir"])
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    num_examples = int(cfg["num_examples"])
+    use_frame_num = int(cfg["use_frame_num"])
+    scenic_time_seconds = float(cfg["scenic_time_seconds"])
+    inter_attempt_delay = float(cfg.get("inter_attempt_delay", 0.5))
+    frame_wait_timeout = float(cfg.get("frame_wait_timeout", 30.0))
+    provided_seeds = list(cfg.get("seeds", []))
+    carla_image = cfg["carla_image"]
+    carla_name = cfg["carla_name"]
+    carla_gpu_device = int(cfg["carla_gpu_device"])
+    carla_rpc_port = int(cfg["carla_rpc_port"])
+    output_root = run_dir
+
+    capture_log_path = run_dir / "capture.log"
+    scenic_log_path = run_dir / "scenic.log"
+
+    for path in (capture_log_path, scenic_log_path):
+        if path.exists():
+            path.unlink()
+
+    ensure_carla_running(
+        name=carla_name,
+        image=carla_image,
+        rpc_port=carla_rpc_port,
+        gpu_device=carla_gpu_device,
+    )
+
+    success_count = 0
+    attempts = 0
+    max_attempts = max(num_examples * 3, num_examples + 2)
+
+    while success_count < num_examples and attempts < max_attempts:
+        if attempts < len(provided_seeds):
+            seed = provided_seeds[attempts]
+        else:
+            seed = random.randrange(1_000_000)
+        attempts += 1
+
+        attempt_frames = run_dir / f"tmp_frames_attempt_{attempts:02d}"
+        if attempt_frames.exists():
+            shutil.rmtree(attempt_frames)
+        attempt_frames.mkdir(parents=True, exist_ok=True)
+
+        with capture_log_path.open("a") as cap_hdr:
+            cap_hdr.write(f"\n=== Attempt {attempts} seed {seed} ===\n")
+        with scenic_log_path.open("a") as scen_hdr:
+            scen_hdr.write(f"\n=== Attempt {attempts} seed {seed} ===\n")
+
+        max_frames = max(use_frame_num, 3)
+        cap_proc, cap_log_fh = capture_frames_for_ego(
+            rpc_port=carla_rpc_port,
+            out_dir=str(attempt_frames),
+            num_frames=max_frames,
+            log_path=str(capture_log_path),
+        )
+
+        scenic_proc = start_scenic_process(
+            str(scenic_path), scenic_time_seconds, seed, rpc_port=carla_rpc_port
+        )
+
+        kept = _wait_for_frame(
+            attempt_frames, use_frame_num, frame_wait_timeout, scenic_proc
+        )
+        scenic_stdout, scenic_stderr = stop_scenic_process(scenic_proc)
+        scenic_ok_flag = (scenic_proc.returncode == 0) or (kept is not None)
+
+        with scenic_log_path.open("a") as logf:
+            logf.write(
+                "[STDOUT]\n" + scenic_stdout + "\n[STDERR]\n" + scenic_stderr + "\n"
+            )
+        if kept is not None and kept.exists():
+            time.sleep(0.2)
+            for _ in range(5):
+                size = kept.stat().st_size
+                time.sleep(0.05)
+                if kept.stat().st_size == size and size > 0:
+                    break
+
+        if cap_proc.poll() is None:
+            try:
+                cap_proc.terminate()
+                cap_proc.wait(timeout=2)
+            except Exception:
+                cap_proc.kill()
+        if cap_log_fh:
+            cap_log_fh.close()
+
+        if kept is None:
+            out_queue.put(
+                {
+                    "task_id": task_id,
+                    "type": "attempt",
+                    "status": "no_frame",
+                    "seed": seed,
+                    "attempt": attempts,
+                    "scenic_ok": scenic_ok_flag,
+                    "scenic_stdout": scenic_stdout,
+                    "scenic_stderr": scenic_stderr,
+                }
+            )
+            time.sleep(inter_attempt_delay)
+            continue
+
+        kept_final = clean_keep_frame(attempt_frames, use_frame_num)
+        if kept_final is None:
+            out_queue.put(
+                {
+                    "task_id": task_id,
+                    "type": "attempt",
+                    "status": "no_frame",
+                    "seed": seed,
+                    "attempt": attempts,
+                    "scenic_ok": False,
+                    "scenic_stdout": scenic_stdout,
+                    "scenic_stderr": scenic_stderr,
+                }
+            )
+            time.sleep(inter_attempt_delay)
+            continue
+
+        if not _wait_for_complete(kept_final):
+            out_queue.put(
+                {
+                    "task_id": task_id,
+                    "type": "attempt",
+                    "status": "no_frame",
+                    "seed": seed,
+                    "attempt": attempts,
+                    "scenic_ok": False,
+                    "scenic_stdout": scenic_stdout,
+                    "scenic_stderr": scenic_stderr,
+                }
+            )
+            time.sleep(inter_attempt_delay)
+            continue
+
+        npy_source = kept_final.with_suffix(".npy")
+        success_count += 1
+        final_frame = output_root / f"frame_{success_count:02d}_seed_{seed}.png"
+        final_array = output_root / f"frame_{success_count:02d}_seed_{seed}.npy"
+        if npy_source.exists():
+            arr = np.load(npy_source)
+            np.save(final_array, arr)
+            Image.fromarray(arr.astype(np.uint8), mode="RGB").save(
+                final_frame, format="PNG"
+            )
+        else:
+            shutil.copy2(kept_final, final_frame)
+            if final_array.exists():
+                final_array.unlink()
+
+        out_queue.put(
+            {
+                "task_id": task_id,
+                "type": "frame",
+                "seed": seed,
+                "attempt": attempts,
+                "frame_path": str(final_frame),
+                "scenic_ok": scenic_ok_flag,
+                "scenic_stdout": scenic_stdout,
+                "scenic_stderr": scenic_stderr,
+                "array_path": str(final_array) if final_array.exists() else None,
+            }
+        )
+
+        time.sleep(inter_attempt_delay)
+
+    if success_count < num_examples:
+        out_queue.put(
+            {
+                "task_id": task_id,
+                "type": "error",
+                "message": (
+                    f"Captured frames for {success_count} runs after {attempts} attempts; "
+                    f"required {num_examples}."
+                ),
+            }
+        )
+    else:
+        out_queue.put(
+            {
+                "task_id": task_id,
+                "type": "done",
+                "frames": success_count,
+            }
+        )
