@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List
+import random
+from typing import Any, Dict, List, Optional
 
 from scenic_builder.unified_scene_system import (
     BlueprintChoiceMixin,
@@ -12,23 +13,116 @@ from scenic_builder.unified_scene_system import (
     RelSpec,
 )
 
+CHILD_PEDESTRIAN_BLUEPRINTS = [
+    "walker.pedestrian.0011",
+    "walker.pedestrian.0010",
+    "walker.pedestrian.0009",
+    "walker.pedestrian.0014",
+    "walker.pedestrian.0013",
+    "walker.pedestrian.0012",
+    "walker.pedestrian.0049",
+]
+
+POLICE_PEDESTRIAN_BLUEPRINT = "walker.pedestrian.0030"
+WHEELCHAIR_PEDESTRIAN_BLUEPRINT = "walker.pedestrian.0028"
+
+class SpawnLocationMixin:
+    default_spawn_location: Optional[str] = None
+
+    def _spawn_attrs(self, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        attrs: Dict[str, Any] = dict(extra or {})
+        spawn_location = self.params.get(
+            "spawn_location", getattr(self, "default_spawn_location", None)
+        )
+        if spawn_location:
+            attrs["spawn_location"] = spawn_location
+        return attrs
+
 
 class WeatherPreset(Concept):
     """Set CARLA builtin weather preset directly (e.g., 'ClearNoon', ...)."""
 
+    slot = "weather/preset"
+
+    def preconditions(self, ir) -> bool:
+        return True
+
+    def _find_config(self, ir) -> Optional[str]:
+        for eid, ent in ir.entities.items():
+            if ent.cls == "WeatherConfig":
+                return eid
+        return None
+
+    def find_targets(self, ir) -> List[str]:
+        eid = self._find_config(ir)
+        return [eid] if eid else []
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         preset: str = self.params.get("preset", "ClearNoon")
-        b.modify_entity("ego", attrs={"weather_preset": preset})
+        eid = self._find_config(ir)
+        if eid:
+            b.modify_entity(eid, attrs={"preset": preset})
+        else:
+            b.new_entity(
+                "WeatherConfig",
+                token="weather_config",
+                attrs={"preset": preset},
+                tags={"weather_config"},
+            )
+        return b.finalize()
+
+    def plan_modify(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        preset: str = self.params.get("preset", "ClearNoon")
+        b.modify_entity(eid, attrs={"preset": preset})
+        return b.finalize()
+
+    def plan_remove(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        b.modify_entity(eid, attrs={"preset": None})
         return b.finalize()
 
 
 class WeatherTime(Concept):
     """Set logical weather + time_of_day used by ScenicEmitter's weather mapping."""
 
+    slot = "weather/time"
+
+    def preconditions(self, ir) -> bool:
+        return True
+
+    def _find_config(self, ir) -> Optional[str]:
+        for eid, ent in ir.entities.items():
+            if ent.cls == "WeatherConfig":
+                return eid
+        return None
+
+    def find_targets(self, ir) -> List[str]:
+        eid = self._find_config(ir)
+        return [eid] if eid else []
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         weather: str = self.params.get("weather", "clear")
         tod: str = self.params.get("time_of_day", self.params.get("time", "day"))
-        b.modify_entity("ego", attrs={"weather": weather, "time_of_day": tod})
+        eid = self._find_config(ir)
+        attrs = {"weather": weather, "time_of_day": tod}
+        if eid:
+            b.modify_entity(eid, attrs=attrs)
+        else:
+            b.new_entity(
+                "WeatherConfig",
+                token="weather_config",
+                attrs=attrs,
+                tags={"weather_config"},
+            )
+        return b.finalize()
+
+    def plan_modify(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        weather: str = self.params.get("weather", "clear")
+        tod: str = self.params.get("time_of_day", self.params.get("time", "day"))
+        b.modify_entity(eid, attrs={"weather": weather, "time_of_day": tod})
+        return b.finalize()
+
+    def plan_remove(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        b.modify_entity(eid, attrs={"weather": None, "time_of_day": None})
         return b.finalize()
 
 
@@ -59,10 +153,10 @@ class ConeAhead(BlueprintChoiceMixin, CountBoundMixin, Concept):
     MAX_CONES = 3
 
     def preconditions(self, ir) -> bool:
-        return self.under_max(ir, self.MAX_CONES, tag="cone")
+        return self.has_capacity(ir, tag="cone", param="max_cones", default=self.MAX_CONES)
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist = self.params.get("distance", Range(10, 12))
+        dist = self.params.get("distance", Range(1, 7))
         # Allow caller to override token; otherwise generate based on count
         token = self.params.get("token", "cone")
         self.available_blueprints = [
@@ -79,10 +173,12 @@ class ConeAhead(BlueprintChoiceMixin, CountBoundMixin, Concept):
         return b.finalize()
 
 
-class PedestrianAheadSimple(Concept):
+class _PedestrianAheadBase(SpawnLocationMixin, Concept):
+    default_spawn_location = "lane"
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        d: Range = self.params.get("distance", Range(8.0, 15.0))
-        ped = b.new_entity("Pedestrian", token="ped")
+        d: Range = self.params.get("distance", Range(1.0, 7.0))
+        ped = b.new_entity("Pedestrian", token="ped", attrs=self._spawn_attrs())
         b.set_rel(
             ped,
             RelSpec(anchor="ego", op="ahead_of", params={"distance": d}),
@@ -91,10 +187,12 @@ class PedestrianAheadSimple(Concept):
         return b.finalize()
 
 
-class PedestrianRightOfEgo(Concept):
+class PedestrianRightOfEgo(SpawnLocationMixin, Concept):
+    default_spawn_location = "sidewalk"
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        d: Range = self.params.get("distance", Range(3.0, 5.0))
-        ped = b.new_entity("Pedestrian", token="pedR")
+        d: Range = self.params.get("distance", Range(2.0, 3.5))
+        ped = b.new_entity("Pedestrian", token="pedR", attrs=self._spawn_attrs())
         b.set_rel(
             ped,
             RelSpec(anchor="ego", op="right_of", params={"distance": d}),
@@ -105,7 +203,7 @@ class PedestrianRightOfEgo(Concept):
 
 class EmergencyVehicleAheadSimple(Concept):
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(40, 70))
+        dist: Range = self.params.get("distance", Range(1, 7))
         ev = b.new_entity(
             "Car",
             token="ev",
@@ -133,7 +231,7 @@ class EmergencyVehicleOnShoulder(Concept):
         return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(22, 35))
+        dist: Range = self.params.get("distance", Range(1, 7))
         lateral: Range = self.params.get("lateral_offset", Range(3.5, 4.8))
         token = self.params.get("token", "ev_shoulder")
         ev = b.new_entity(
@@ -211,9 +309,10 @@ class TrafficSignalGreen(CountBoundMixin, BlueprintChoiceMixin, Concept):
         return b.finalize()
 
 
+
 class ObstructionAheadSimple(Concept):
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(10, 18))
+        dist: Range = self.params.get("distance", Range(1, 7))
         box = b.new_entity(
             "ObstructionBox",
             token="obs",
@@ -236,7 +335,7 @@ class FallenCargoAhead(Concept):
         return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(18, 28))
+        dist: Range = self.params.get("distance", Range(10, 16))
         pallet = b.new_entity(
             "Prop",
             token=self.params.get("token", "debris"),
@@ -299,4 +398,428 @@ class RemoveEntities(Concept):
             removed += 1
             if removed >= count:
                 break
+        return b.finalize()
+
+
+class TownPreset(Concept):
+    """Override the CARLA town used for Scenic emission (one per scene)."""
+
+    slot = "map/town"
+
+    def preconditions(self, ir) -> bool:
+        return True
+
+    def _find_config(self, ir) -> Optional[str]:
+        for eid, ent in ir.entities.items():
+            if ent.cls == "TownConfig":
+                return eid
+        return None
+
+    def find_targets(self, ir) -> List[str]:
+        eid = self._find_config(ir)
+        return [eid] if eid else []
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        town = self.params.get("town", "Town05")
+        map_path = self.params.get(
+            "map_path", f"../../Scenic/assets/maps/CARLA/{town}.xodr"
+        )
+        eid = self._find_config(ir)
+        attrs = {"town": town, "map_path": map_path}
+        if eid:
+            b.modify_entity(eid, attrs=attrs)
+        else:
+            b.new_entity(
+                "TownConfig",
+                token="town_config",
+                attrs=attrs,
+                tags={"town_config"},
+            )
+        return b.finalize()
+
+    def plan_modify(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        town = self.params.get("town", "Town05")
+        map_path = self.params.get(
+            "map_path", f"../../Scenic/assets/maps/CARLA/{town}.xodr"
+        )
+        b.modify_entity(eid, attrs={"town": town, "map_path": map_path})
+        return b.finalize()
+
+    def plan_remove(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        b.remove_entity(eid)
+        return b.finalize()
+
+
+class LaneClosureAhead(Concept):
+    """Place cones and a barrier indicating a lane closure."""
+
+    slot = "roadwork/lane_closure"
+
+    def preconditions(self, ir) -> bool:
+        return not any("lane_closure" in ent.tags for ent in ir.entities.values())
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dy: Range = self.params.get("distance", Range(1, 7))
+        spacing: Range = self.params.get("cone_spacing", Range(0.8, 1.2))
+
+        barrier = b.new_entity(
+            "Prop",
+            token="lane_barrier",
+            blueprint=self.params.get("barrier_blueprint", "static.prop.streetbarrier"),
+            tags={"lane_closure", "barrier"},
+        )
+        b.set_rel(
+            barrier,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dy}),
+        )
+
+        previous_anchor = barrier
+        for idx in range(1, 4):
+            cone = b.new_entity(
+                "Prop",
+                token=f"closure_cone_{idx}",
+                blueprint=self.params.get("cone_blueprint", "static.prop.trafficcone01"),
+                tags={"lane_closure", "cone"},
+            )
+            b.set_rel(
+                cone,
+                RelSpec(anchor=previous_anchor, op="ahead_of", params={"distance": spacing}),
+            )
+            previous_anchor = cone
+
+        return b.finalize()
+
+
+class TrafficSignYield(CountBoundMixin, Concept):
+    slot = "signage/yield"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="sign_yield", param="max_signs")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        sign = b.new_entity(
+            "Prop",
+            token="yield_sign",
+            blueprint=self.params.get("blueprint", "static.prop.trafficwarning"),
+            tags={"traffic_sign", "sign_yield"},
+        )
+        b.set_rel(
+            sign,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+        )
+        return b.finalize()
+
+
+class TrafficSignMergeLeft(CountBoundMixin, Concept):
+    slot = "signage/merge_left"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="sign_merge_left", param="max_signs")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        sign = b.new_entity(
+            "Prop",
+            token="merge_left_sign",
+            blueprint=self.params.get("blueprint", "static.prop.trafficwarning"),
+            tags={"traffic_sign", "sign_merge_left"},
+        )
+        b.set_rel(
+            sign,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+        )
+        return b.finalize()
+
+
+class TrafficSignDetour(CountBoundMixin, Concept):
+    slot = "signage/detour"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="sign_detour", param="max_signs")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        sign = b.new_entity(
+            "Prop",
+            token="detour_sign",
+            blueprint=self.params.get("blueprint", "static.prop.trafficwarning"),
+            tags={"traffic_sign", "sign_detour"},
+        )
+        b.set_rel(
+            sign,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+        )
+        return b.finalize()
+
+
+# NOTE: ConstructionWarningAhead and AccidentWarningAhead concepts are disabled
+# for now because their default CARLA blueprints (static.prop.warningconstruction /
+# static.prop.warningaccident) are not present in the checked maps. Restore once
+# the assets are available or replacements are chosen.
+#
+# class ConstructionWarningAhead(CountBoundMixin, Concept):
+#     slot = "signage/construction_warning"
+#
+#     def preconditions(self, ir) -> bool:
+#         return self.has_capacity(ir, tag="sign_construction", param="max_signs")
+#
+#     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+#         dist: Range = self.params.get("distance", Range(1, 7))
+#         sign = b.new_entity(
+#             "Prop",
+#             token="construction_warning",
+#             blueprint=self.params.get("blueprint", "static.prop.warningconstruction"),
+#             tags={"traffic_sign", "sign_construction"},
+#         )
+#         b.set_rel(
+#             sign,
+#             RelSpec(
+#                 anchor="ego",
+#                 op="offset_by",
+#                 params={"dx": Range(-3.4, -2.6), "dy": dist},
+#             ),
+#         )
+#         return b.finalize()
+#
+
+# class AccidentWarningAhead(CountBoundMixin, Concept):
+#     slot = "signage/accident_warning"
+#
+#     def preconditions(self, ir) -> bool:
+#         return self.has_capacity(ir, tag="sign_accident", param="max_signs")
+#
+#     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+#         dist: Range = self.params.get("distance", Range(1, 7))
+#         sign = b.new_entity(
+#             "Prop",
+#             token="accident_warning",
+#             blueprint=self.params.get("blueprint", "static.prop.warningaccident"),
+#             tags={"traffic_sign", "sign_accident"},
+#         )
+#         b.set_rel(
+#             sign,
+#             RelSpec(
+#                 anchor="ego",
+#                 op="offset_by",
+#                 params={"dx": Range(2.8, 3.6), "dy": dist},
+#             ),
+#         )
+#         return b.finalize()
+
+
+class ChainBarrierSegment(CountBoundMixin, Concept):
+    slot = "roadside/chain_barrier"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="chain_barrier", param="max_segments")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(10, 18))
+        segment = b.new_entity(
+            "Prop",
+            token="chain_barrier",
+            blueprint=self.params.get("blueprint", "static.prop.chainbarrier"),
+            tags={"chain_barrier", "roadside_barrier"},
+        )
+        b.set_rel(
+            segment,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+        )
+        return b.finalize()
+
+
+class BusStopAhead(CountBoundMixin, Concept):
+    slot = "roadside/bus_stop"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="bus_stop", param="max_bus_stops")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        stop = b.new_entity(
+            "Prop",
+            token="bus_stop",
+            blueprint=self.params.get("blueprint", "static.prop.busstop"),
+            tags={"roadside_asset", "bus_stop"},
+        )
+        b.set_rel(
+            stop,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+        )
+        return b.finalize()
+
+
+class GarbageBinCluster(CountBoundMixin, Concept):
+    slot = "roadside/garbage_bin"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="garbage_bin", param="max_bins")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        bin_prop = b.new_entity(
+            "Prop",
+            token="garbage_bin",
+            blueprint=self.params.get("blueprint", "static.prop.trashcan01"),
+            tags={"garbage_bin", "roadside_object"},
+        )
+        b.set_rel(
+            bin_prop,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+        )
+        return b.finalize()
+
+
+class RoadDebrisPatch(CountBoundMixin, Concept):
+    slot = "roadway/debris_patch"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="debris_patch", param="max_patches")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        debris = b.new_entity(
+            "Prop",
+            token="debris_patch",
+            blueprint=self.params.get("blueprint", "static.prop.dirtdebris01"),
+            tags={"debris_patch", "roadway_debris"},
+        )
+        b.set_rel(
+            debris,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+        )
+        return b.finalize()
+
+
+class CyclistAhead(CountBoundMixin, Concept):
+    slot = "entities/cyclist"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="cyclist", param="max_cyclists")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        cyclist = b.new_entity(
+            "Car",
+            token="cyclist",
+            blueprint=self.params.get("blueprint", "vehicle.diamondback.century"),
+            tags={"cyclist", "vulnerable_user"},
+        )
+        b.set_rel(
+            cyclist,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+            heading=HeadingSpec("facing_road"),
+        )
+        return b.finalize()
+
+
+class PedestrianAheadOnRoad(_PedestrianAheadBase):
+    default_spawn_location = "lane"
+
+
+class PedestrianAheadOffRoad(_PedestrianAheadBase):
+    default_spawn_location = "sidewalk"
+
+
+class PedestrianDistracted(SpawnLocationMixin, CountBoundMixin, Concept):
+    slot = "entities/ped_distracted"
+
+    default_spawn_location = "lane"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="ped_distracted", param="max_pedestrians")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1.0, 7.0))
+        ped = b.new_entity(
+            "Pedestrian",
+            token="ped_distracted",
+            tags={"pedestrian", "ped_distracted"},
+            attrs=self._spawn_attrs(),
+        )
+        b.set_rel(
+            ped,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+            heading=HeadingSpec("facing_anchor", value="ego"),
+        )
+        return b.finalize()
+
+
+class PolicePedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
+    slot = "entities/police_pedestrian"
+
+    default_spawn_location = "lane"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="police", param="max_police")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        ped = b.new_entity(
+            "Pedestrian",
+            token="police",
+            blueprint=self.params.get("blueprint", POLICE_PEDESTRIAN_BLUEPRINT),
+            tags={"pedestrian", "police"},
+            attrs=self._spawn_attrs(),
+        )
+        b.set_rel(
+            ped,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+            heading=HeadingSpec("facing_anchor", value="ego"),
+        )
+        return b.finalize()
+
+
+class ChildPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
+    slot = "entities/child_pedestrian"
+
+    default_spawn_location = "lane"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="child_pedestrian", param="max_children")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(1, 7))
+        blueprints = self.params.get("blueprints", CHILD_PEDESTRIAN_BLUEPRINTS)
+        blueprint = random.choice(blueprints)
+        ped = b.new_entity(
+            "Pedestrian",
+            token="child_ped",
+            blueprint=blueprint,
+            tags={"pedestrian", "ped_child", "child_pedestrian"},
+            attrs=self._spawn_attrs(),
+        )
+        b.set_rel(
+            ped,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+            heading=HeadingSpec("facing_anchor", value="ego"),
+        )
+        return b.finalize()
+
+
+class WheelchairPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
+    slot = "entities/wheelchair_pedestrian"
+
+    default_spawn_location = "lane"
+
+    def preconditions(self, ir) -> bool:
+        return self.has_capacity(ir, tag="ped_wheelchair", param="max_wheelchair")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        dist: Range = self.params.get("distance", Range(4, 7))
+        ped = b.new_entity(
+            "Pedestrian",
+            token="wheelchair_ped",
+            blueprint=self.params.get(
+                "blueprint", WHEELCHAIR_PEDESTRIAN_BLUEPRINT
+            ),
+            attrs=self._spawn_attrs({"use_wheelchair": "True"}),
+            tags={"pedestrian", "ped_wheelchair"},
+        )
+        b.set_rel(
+            ped,
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+            heading=HeadingSpec("facing_anchor", value="ego"),
+        )
         return b.finalize()

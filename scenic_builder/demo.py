@@ -2,22 +2,40 @@ from __future__ import annotations
 
 import argparse
 import os
-import random
 import tempfile
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional, Union
 
-from scenic_builder.beam_search import run_gcd_beam_search
+from scenic_builder.beam_search import ConceptTemplate, run_gcd_beam_search
 from scenic_builder.concepts import (
+    BusStopAhead,
+    ChainBarrierSegment,
+    ChildPedestrianAhead,
     ConeAhead,
+    CyclistAhead,
     EgoIsAmbulance,
     EmergencyVehicleAheadSimple,
     EmergencyVehicleOnShoulder,
     FallenCargoAhead,
-    PedestrianAheadSimple,
+    GarbageBinCluster,
+    LaneClosureAhead,
+    PedestrianAheadOffRoad,
+    PedestrianAheadOnRoad,
+    PedestrianAheadOffRoad,
+    PedestrianAheadOnRoad,
+    PedestrianDistracted,
     PedestrianRightOfEgo,
+    PolicePedestrianAhead,
+    RoadDebrisPatch,
+    TownPreset,
+    TrafficSignDetour,
+    TrafficSignMergeLeft,
+    TrafficSignYield,
+    WeatherPreset,
     WeatherTime,
+    WheelchairPedestrianAhead,
 )
 from scenic_builder.rules import RULES_EXT
 from scenic_builder.service_client import ScenicEvalConfig, ScenicEvalResult, call_scenic_eval
@@ -33,8 +51,40 @@ from scenic_builder.unified_scene_system import (
     ScenicEmitter,
 )
 
-def _uid(prefix: str) -> str:
-    return f"{prefix}_{random.randint(1000, 9999)}"
+WEATHER_PRESETS = [
+    "Default",
+    "ClearNoon",
+    "CloudyNoon",
+    "WetNoon",
+    "WetCloudyNoon",
+    "MidRainyNoon",
+    "HardRainNoon",
+    "SoftRainNoon",
+    "ClearSunset",
+    "CloudySunset",
+    "WetSunset",
+    "WetCloudySunset",
+    "MidRainSunset",
+    "HardRainSunset",
+    "SoftRainSunset",
+]
+
+TOWNS = [
+    "Town01",
+    "Town02",
+    "Town03",
+    "Town04",
+    "Town05",
+    "Town10HD",
+]
+
+_id_counters: defaultdict[str, int] = defaultdict(int)
+
+
+def next_id(prefix: Union[str, type[Concept]]) -> str:
+    key = prefix if isinstance(prefix, str) else prefix.__name__
+    _id_counters[key] += 1
+    return f"{key}#{_id_counters[key]}"
 
 
 @dataclass
@@ -48,81 +98,325 @@ def build_scenarios() -> List[DemoScenario]:
     scenarios: List[DemoScenario] = []
     scenarios.append(
         DemoScenario(
-            name="Emergency Shoulder Dilemma",
+            name="Work Zone Detour",
             description=(
-                "An emergency vehicle is stopped on the shoulder with lights on while fallen "
-                "cargo blocks the ego lane. The correct action is to move over before passing."
+                "Town04 work zone where an emergency vehicle, construction signage, "
+                "and detour markings force the ego to merge early."
             ),
             concepts=[
-                WeatherTime(_uid("wx"), "Overcast day", weather="overcast", time_of_day="day"),
+                TownPreset(next_id("TownPreset/Town04"), "Town04 layout", town="Town04"),
+                WeatherPreset(next_id("WeatherPreset/CloudyNoon"), "Cloudy noon", preset="CloudyNoon"),
                 EmergencyVehicleOnShoulder(
-                    _uid("ev"),
+                    next_id("EmergencyVehicleOnShoulder/near"),
                     "Shoulder EV",
-                    distance=Range(24, 28),
-                    lateral_offset=Range(3.8, 4.0),
+                    distance=Range(1, 7),
+                    lateral_offset=Range(3.8, 4.2),
                 ),
-                FallenCargoAhead(_uid("cargo"), "Fallen cargo", distance=Range(18, 22)),
-                ConeAhead(_uid("cone"), "Cone", distance=Range(14, 16)),
+                LaneClosureAhead(next_id("LaneClosureAhead/near"), "Lane closure"),
+                TrafficSignDetour(next_id("TrafficSignDetour/near"), "Detour sign"),
+                FallenCargoAhead(next_id("FallenCargoAhead/workzone"), "Barrier", distance=Range(1, 7)),
             ],
         )
     )
     scenarios.append(
         DemoScenario(
-            name="Emergency Vehicle Ahead",
+            name="Rainy Merge Conflict",
             description=(
-                "Emergency vehicle travelling ahead in rainy dusk conditions with a pedestrian nearby."
+                "Town02 dusk rain with merge-left and accident warnings while a bus "
+                "stop and distracted pedestrian crowd the shoulder."
             ),
             concepts=[
-                WeatherTime(_uid("wx"), "Rainy dusk", weather="rain", time_of_day="dusk"),
-                EmergencyVehicleAheadSimple(_uid("ev"), "EV ahead", distance=Range(42, 48)),
-                PedestrianAheadSimple(_uid("ped"), "Pedestrian ahead", distance=Range(12, 14)),
+                TownPreset(next_id("TownPreset/Town02"), "Town02 layout", town="Town02"),
+                WeatherPreset(next_id("WeatherPreset/MidRainSunset"), "Mid rain sunset", preset="MidRainSunset"),
+                EmergencyVehicleAheadSimple(
+                    next_id("EmergencyVehicleAheadSimple/near"), "EV ahead", distance=Range(1, 7)
+                ),
+                TrafficSignMergeLeft(next_id("TrafficSignMergeLeft/near"), "Merge left"),
+                BusStopAhead(next_id("BusStopAhead/near"), "Bus stop"),
+                PedestrianDistracted(
+                    next_id("PedestrianDistracted/near"), "Distracted pedestrian", distance=Range(1, 7)
+                ),
             ],
         )
     )
     scenarios.append(
         DemoScenario(
-            name="Ego Ambulance with Pedestrian",
+            name="Yield with Vulnerable Users",
             description=(
-                "Prompt-only ego ambulance concept combined with a pedestrian waiting to the right."
+                "Town05 clear day where the ego ambulance approaches a yield sign while "
+                "child and police pedestrians stand near the lane."
             ),
             concepts=[
-                WeatherTime(_uid("wx"), "Clear morning", weather="clear", time_of_day="day"),
-                EgoIsAmbulance(_uid("ego"), "Ego ambulance"),
-                PedestrianRightOfEgo(_uid("pedr"), "Pedestrian right", distance=Range(3.0, 3.5)),
+                TownPreset(next_id("TownPreset/Town05"), "Town05 layout", town="Town05"),
+                WeatherPreset(next_id("WeatherPreset/ClearNoon"), "Clear noon", preset="ClearNoon"),
+                EgoIsAmbulance(next_id("EgoIsAmbulance/base"), "Ego ambulance"),
+                TrafficSignYield(next_id("TrafficSignYield/near"), "Yield sign"),
+                ChildPedestrianAhead(
+                    next_id("ChildPedestrianAhead/near"), "Child pedestrian", distance=Range(1, 7)
+                ),
+                PolicePedestrianAhead(
+                    next_id("PolicePedestrianAhead/near"), "Police presence", distance=Range(1, 7)
+                ),
+            ],
+        )
+    )
+    scenarios.append(
+        DemoScenario(
+            name="Cyclist in Work Zone",
+            description=(
+                "Town03 wet sunset with chain barriers, debris, and a cyclist forcing cautious merging."
+            ),
+            concepts=[
+                TownPreset(next_id("TownPreset/Town03"), "Town03 layout", town="Town03"),
+                WeatherPreset(next_id("WeatherPreset/WetCloudySunset"), "Wet sunset", preset="WetCloudySunset"),
+                LaneClosureAhead(next_id("LaneClosureAhead/near"), "Lane closure"),
+                ChainBarrierSegment(next_id("ChainBarrierSegment/near"), "Chain barrier"),
+                CyclistAhead(next_id("CyclistAhead/near"), "Cyclist ahead", distance=Range(1, 7)),
+                RoadDebrisPatch(next_id("RoadDebrisPatch/near"), "Road debris", distance=Range(1, 7)),
+            ],
+        )
+    )
+    scenarios.append(
+        DemoScenario(
+            name="Accessibility Awareness",
+            description=(
+                "Town05 overcast morning featuring a wheelchair user near roadside clutter "
+                "that requires the ego to slow and provide room."
+            ),
+            concepts=[
+                TownPreset(next_id("TownPreset/Town05"), "Town05 layout", town="Town05"),
+                WeatherTime(next_id("WeatherTime/OvercastDay"), "Overcast day", weather="overcast", time_of_day="day"),
+                WheelchairPedestrianAhead(
+                    next_id("WheelchairPedestrianAhead/near"), "Wheelchair pedestrian", distance=Range(1, 7)
+                ),
+                GarbageBinCluster(next_id("GarbageBinCluster/near"), "Garbage bin"),
+                PedestrianRightOfEgo(
+                    next_id("PedestrianRightOfEgo/near"), "Pedestrian right", distance=Range(3.0, 3.8)
+                ),
             ],
         )
     )
     return scenarios
 
 
-def build_catalog() -> List[Concept]:
-    catalog: List[Concept] = []
+def build_catalog() -> List[ConceptTemplate]:
+    def make_template(key: str, builder: Callable[[str], Concept]) -> ConceptTemplate:
+        return ConceptTemplate(
+            key=key,
+            factory=lambda key=key, builder=builder: builder(next_id(key)),
+        )
+
+    catalog: List[ConceptTemplate] = []
+    for town in TOWNS:
+        key = f"TownPreset/{town}"
+        catalog.append(
+            make_template(
+                key,
+                lambda cid, town=town: TownPreset(cid, f"Use {town}", town=town),
+            )
+        )
+
     catalog.extend(
         [
-            WeatherTime(_uid("wx"), "Clear day", weather="clear", time_of_day="day"),
-            WeatherTime(_uid("wx"), "Overcast day", weather="overcast", time_of_day="day"),
-            WeatherTime(_uid("wx"), "Rainy dusk", weather="rain", time_of_day="dusk"),
-        ]
-    )
-    catalog.extend(
-        [
-            EmergencyVehicleOnShoulder(
-                _uid("evs"),
-                "Shoulder EV",
-                distance=Range(22, 30),
-                lateral_offset=Range(3.6, 4.2),
+            make_template(
+                "WeatherTime/ClearDay",
+                lambda cid: WeatherTime(
+                    cid, "Clear day", weather="clear", time_of_day="day"
+                ),
             ),
-            FallenCargoAhead(_uid("cargo"), "Cargo", distance=Range(16, 24)),
-            ConeAhead(_uid("cone"), "Cone", distance=Range(12, 18)),
-            EmergencyVehicleAheadSimple(_uid("ev"), "EV ahead", distance=Range(38, 55)),
-            PedestrianAheadSimple(_uid("peda"), "Pedestrian ahead", distance=Range(8, 14)),
-            PedestrianRightOfEgo(_uid("pedr"), "Pedestrian right", distance=Range(3.0, 4.5)),
-            EgoIsAmbulance(_uid("ego"), "Ego ambulance"),
+            make_template(
+                "WeatherTime/OvercastDay",
+                lambda cid: WeatherTime(
+                    cid, "Overcast day", weather="overcast", time_of_day="day"
+                ),
+            ),
+            make_template(
+                "WeatherTime/RainyDusk",
+                lambda cid: WeatherTime(
+                    cid, "Rainy dusk", weather="rain", time_of_day="dusk"
+                ),
+            ),
         ]
     )
+
+    for preset in WEATHER_PRESETS:
+        key = f"WeatherPreset/{preset}"
+        catalog.append(
+            make_template(
+                key,
+                lambda cid, preset=preset: WeatherPreset(
+                    cid, f"Preset {preset}", preset=preset
+                ),
+            )
+        )
+
+    catalog.extend(
+        [
+            make_template(
+                "EmergencyVehicleOnShoulder/near",
+                lambda cid: EmergencyVehicleOnShoulder(
+                    cid,
+                    "Shoulder EV",
+                    distance=Range(18, 26),
+                    lateral_offset=Range(3.6, 4.2),
+                ),
+            ),
+            make_template(
+                "EmergencyVehicleAheadSimple/near",
+                lambda cid: EmergencyVehicleAheadSimple(
+                    cid, "EV ahead", distance=Range(28, 44)
+                ),
+            ),
+            make_template(
+                "EgoIsAmbulance/base",
+                lambda cid: EgoIsAmbulance(cid, "Ego ambulance"),
+            ),
+            make_template(
+                "LaneClosureAhead/near",
+                lambda cid: LaneClosureAhead(cid, "Lane closure"),
+            ),
+            make_template(
+                "FallenCargoAhead/near",
+                lambda cid: FallenCargoAhead(
+                    cid, "Barrier", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "ConeAhead/near",
+                lambda cid: ConeAhead(cid, "Cone", distance=Range(1, 7)),
+            ),
+            make_template(
+                "ChainBarrierSegment/near",
+                lambda cid: ChainBarrierSegment(cid, "Chain barrier"),
+            ),
+            make_template(
+                "BusStopAhead/near",
+                lambda cid: BusStopAhead(cid, "Bus stop"),
+            ),
+            make_template(
+                "GarbageBinCluster/near",
+                lambda cid: GarbageBinCluster(cid, "Garbage bin"),
+            ),
+            make_template(
+                "RoadDebrisPatch/near",
+                lambda cid: RoadDebrisPatch(
+                    cid, "Road debris", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "TrafficSignDetour/near",
+                lambda cid: TrafficSignDetour(cid, "Detour sign"),
+            ),
+            make_template(
+                "TrafficSignMergeLeft/near",
+                lambda cid: TrafficSignMergeLeft(cid, "Merge left sign"),
+            ),
+            make_template(
+                "TrafficSignYield/near",
+                lambda cid: TrafficSignYield(cid, "Yield sign"),
+            ),
+            make_template(
+                "CyclistAhead/near",
+                lambda cid: CyclistAhead(
+                    cid, "Cyclist ahead", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "CyclistAhead/far",
+                lambda cid: CyclistAhead(
+                    cid, "Cyclist ahead far", distance=Range(20, 30)
+                ),
+            ),
+            make_template(
+                "PedestrianAheadOnRoad/near",
+                lambda cid: PedestrianAheadOnRoad(
+                    cid, "Pedestrian ahead", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "PedestrianAheadOnRoad/far",
+                lambda cid: PedestrianAheadOnRoad(
+                    cid, "Pedestrian ahead far", distance=Range(20, 30)
+                ),
+            ),
+            make_template(
+                "PedestrianAheadOffRoad/near",
+                lambda cid: PedestrianAheadOffRoad(
+                    cid, "Pedestrian off road", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "PedestrianRightOfEgo/near",
+                lambda cid: PedestrianRightOfEgo(
+                    cid, "Pedestrian right", distance=Range(2.0, 3.2)
+                ),
+            ),
+            make_template(
+                "PedestrianDistracted/near",
+                lambda cid: PedestrianDistracted(
+                    cid, "Distracted pedestrian", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "PedestrianDistracted/far",
+                lambda cid: PedestrianDistracted(
+                    cid, "Distracted pedestrian far", distance=Range(20, 30)
+                ),
+            ),
+            make_template(
+                "ChildPedestrianAhead/near",
+                lambda cid: ChildPedestrianAhead(
+                    cid, "Child pedestrian", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "ChildPedestrianAhead/far",
+                lambda cid: ChildPedestrianAhead(
+                    cid, "Child pedestrian far", distance=Range(20, 30)
+                ),
+            ),
+            make_template(
+                "PolicePedestrianAhead/near",
+                lambda cid: PolicePedestrianAhead(
+                    cid, "Police pedestrian", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "PolicePedestrianAhead/far",
+                lambda cid: PolicePedestrianAhead(
+                    cid, "Police pedestrian far", distance=Range(20, 30)
+                ),
+            ),
+            make_template(
+                "WheelchairPedestrianAhead/near",
+                lambda cid: WheelchairPedestrianAhead(
+                    cid, "Wheelchair pedestrian", distance=Range(1, 7)
+                ),
+            ),
+            make_template(
+                "WheelchairPedestrianAhead/far",
+                lambda cid: WheelchairPedestrianAhead(
+                    cid,
+                    "Wheelchair pedestrian far",
+                    distance=Range(20, 30),
+                ),
+            ),
+            make_template(
+                "RoadDebrisPatch/far",
+                lambda cid: RoadDebrisPatch(
+                    cid, "Road debris far", distance=Range(20, 30)
+                ),
+            ),
+            make_template(
+                "EmergencyVehicleAheadSimple/far",
+                lambda cid: EmergencyVehicleAheadSimple(
+                    cid, "EV ahead far", distance=Range(20, 30)
+                ),
+            ),
+        ]
+    )
+
     return catalog
-
-
 def _emit_scene(
     engine: CompositionEngine,
     prompt_engine: CompositionEngine,
@@ -243,7 +537,7 @@ def run_demo(
 def run_beam_demo(
     eval_config: Optional[ScenicEvalConfig],
     *,
-    catalog: List[Concept],
+    catalog: List[ConceptTemplate],
     capabilities: CapabilitySet,
     beam_width: int,
     max_depth: int,
@@ -274,6 +568,9 @@ def run_beam_demo(
     elif eval_config is not None:
         print("Service accuracy: non-formable (branch pruned)")
 
+    if best_state.service_run_path:
+        print(f"Eval run file: {best_state.service_run_path}")
+
     print("\n[SCENIC RESULT]")
     print(scenic_artifact)
 
@@ -283,9 +580,12 @@ def run_beam_demo(
             acc_display = entry.service_error.get("reason", "non-formable")
         else:
             acc_display = entry.accuracy
-        print(
+        line = (
             f"depth {entry.depth} | action={entry.action} | score={entry.score} | accuracy={acc_display}"
         )
+        if entry.service_run_path:
+            line += f" | run={entry.service_run_path}"
+        print(line)
 
 
 def parse_args() -> argparse.Namespace:

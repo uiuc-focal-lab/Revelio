@@ -45,6 +45,12 @@ Outputs are all rooted under `runs/<scenario>_<timestamp>/`.
 │   ├── vlm.py                 # Minimal VLM manager
 │   └── utils.py               # Timestamp helpers, response matcher utilities
 ├── scenic_builder/            # Scene composition / beam search toolkit
+│   ├── beam_search.py         # Greedy-constraint beam search explorer
+│   ├── concepts.py            # Lane closures, signage, town presets, VRUs, prop catalog
+│   ├── demo.py                # Deterministic scenario builder & CLI harness
+│   ├── rules.py               # MCQ rule definitions keyed by concept tags
+│   ├── service_client.py      # Thin wrapper around /run_scenic_eval
+│   └── unified_scene_system.py # Scene IR, linter, emitters, provenance plumbing
 ├── start_services.sh          # Convenience launcher for VLM + Scenic eval servers
 └── runs/                      # Per-request artifacts
 ```
@@ -193,6 +199,10 @@ used to live in `scenic_builder/LLM1.md`.
 * A **Rule Engine** attaches QA metadata (questions, expected answers).
 * **Emitters** lower the same IR to Scenic programs and prompt text.
 * Optional **beam search** composes concepts automatically to find interesting scenes.
+* The catalog now covers lane closures, construction/accident signage, bus stops, chain barriers, debris patches, full
+  CARLA weather presets, Town01 through Town05/Town10HD map presets, and vulnerable road users (cyclists, children, wheelchair
+  users, police) with closer default placements. Weather and town concepts now materialise lightweight config entities
+  so beam modify/remove actions can overwrite them while emitters translate the attributes into Scenic headers.
 
 ### 5.2 Why it exists
 
@@ -254,7 +264,9 @@ Concepts ──► Modifiers ──► Scene IR ──► Linter ──► (opti
 * **ScenicEmitter**
   * Emits Scenic code with capability-aware degradation (e.g., downgrade `offset_along` when
     `roadDirection` is unavailable).
-  * Converts weather concepts into `param weather = 'Preset'` headers.
+  * Reads `TownConfig` entities (spawned by `TownPreset`) to update `param map` / `carla_map` headers (fallbacks to Town05 when absent).
+  * Converts `WeatherConfig` attributes (`preset`, `weather`, `time_of_day`) into `param weather = ...` headers with `ego` attributes as a legacy fallback.
+  * Interprets entity `spawn_location` hints (e.g., lane vs sidewalk) to assign appropriate `regionContainedIn` targets when emitting pedestrians.
   * Injects provenance comments so we can map Scenic lines back to concepts.
 * **PromptEmitter**
   * Produces human-readable descriptions mirroring the Scenic output.
@@ -265,6 +277,9 @@ Concepts ──► Modifiers ──► Scene IR ──► Linter ──► (opti
 * Integrates with the evaluation service via `scenic_builder/service_client.py` to score each candidate scene; evaluation errors or non-formable runs are pruned.
 * Search stops after exploring `max_depth` layers (or when no new candidates remain). If the service produced accuracies, the state with the lowest value is returned; otherwise the internal heuristic score (rules matched + entity richness) decides the winner.
 * Concept memory can bias search toward historically useful choices.
+* Default scheduling explores up to 3/5/7/9/… exploit candidates per depth (capped at 20) while sampling 16/14/12/… explore candidates, giving broad coverage early before tapering.
+* When an eval service is configured, beam logs include the temporary Scenic file path used for each evaluated scene so you can jump straight to the backend run artifacts.
+* Catalog entries are `ConceptTemplate` instances (`key` + factory). Each selection spawns a fresh concept, enabling modify/remove actions and respect for per-instance capacity checks.
 
 ### 5.11 Extending Emitters
 
@@ -294,7 +309,10 @@ Because emitters are just different projections of the Scene IR, adding a new ba
 * Stick to canonical classes (`Car`, `Pedestrian`, `StopSign`, `Prop`); ScenicEmitter maps
   pseudo-classes like `TrafficSignalRed` appropriately.
 * Prefer relative placement ops over absolute coordinates.
-* Weather: use `WeatherPreset` or set `ego.attrs.weather_preset`.
+* Weather: use `WeatherPreset` / `WeatherTime` so a `WeatherConfig` entity is available; `ego` attrs remain fallback-only.
+* Counts: inherit `CountBoundMixin` and call `has_capacity(..., param="max_instances")` (or concept-specific `max_*`) so limits are optional and data-driven.
+* Spawn placement: set `spawn_location` (e.g., `lane`, `sidewalk`) on entities so emitters and rules can distinguish on-road vs off-road vulnerable users; helper concepts like `PedestrianAheadOffRoad` wrap this.
+* Distance bands: near variants stick to `Range(1, 7)` while far variants use `Range(20, 30)` unless a scenario demands otherwise.
 * Leverage `slot` strings for mutual exclusion.
 * Always set provenance ids when instantiating concepts.
 
@@ -310,7 +328,7 @@ Because emitters are just different projections of the Scene IR, adding a new ba
 
 * Lint failures: look for missing anchors, self-references, range inversions, anchor cycles.
 * Scenic syntax: only emit supported constructs (`ahead of`, `right of`, `require`).
-* Weather missing: ensure a weather concept ran or `ego.attrs.weather_preset` is set.
+* Weather missing: ensure a weather concept ran so a `WeatherConfig` exists (fallback: `ego` attrs).
 
 ### 5.16 Mental Model Recap
 

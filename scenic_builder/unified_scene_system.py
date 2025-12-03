@@ -93,6 +93,7 @@ class SceneIR:
     behaviors: List[Behavior] = field(default_factory=list)
     type_counters: Dict[str, int] = field(default_factory=dict)
     concept_writes: Dict[str, Set[Tuple[str, str]]] = field(default_factory=dict)
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
     def ensure_entity_id(self, base: str) -> str:
         n = self.type_counters.get(base, 0) + 1
@@ -643,7 +644,7 @@ class ScenicEmitter:
     def __init__(
         self,
         capabilities: CapabilitySet,
-        header_map: str = "Town01",
+        header_map: str = "Town05",
         header_path: Optional[str] = None,
     ):
         self.cap = capabilities
@@ -674,22 +675,41 @@ class ScenicEmitter:
 
     # NEW: compute a weather param line, if available
     def _weather_line(self, ir: SceneIR) -> Optional[str]:
+        weather_ent = next(
+            (e for e in ir.entities.values() if e.cls == "WeatherConfig"), None
+        )
+        preset = weather_ent.attrs.get("preset") if weather_ent else None
+        weather = weather_ent.attrs.get("weather") if weather_ent else None
+        tod = weather_ent.attrs.get("time_of_day") if weather_ent else None
+
         ego = ir.entities.get("ego")
-        if not ego:
-            return None
-        # highest precedence: explicit preset
-        preset = ego.attrs.get("weather_preset")
+        if not preset and ego:
+            preset = ego.attrs.get("weather_preset")
+        if not weather and ego:
+            weather = ego.attrs.get("weather")
+        if not tod and ego:
+            tod = ego.attrs.get("time_of_day")
+
         if not preset:
-            preset = self._map_weather_preset(
-                ego.attrs.get("weather"), ego.attrs.get("time_of_day")
-            )
+            preset = self._map_weather_preset(weather, tod)
         return f"param weather = '{preset}'" if preset else None
 
     def lower_and_render(self, ir: SceneIR) -> EmitResult:
         lines: List[str] = []
         dgs: List[Degradation] = []
-        lines.append(f"param map = localPath('{self.header_path}')")
-        lines.append(f"param carla_map = '{self.header_map}'")
+        town_ent = next(
+            (e for e in ir.entities.values() if e.cls == "TownConfig"), None
+        )
+        if town_ent:
+            map_name = town_ent.attrs.get("town", self.header_map)
+            map_path = town_ent.attrs.get(
+                "map_path", f"../../Scenic/assets/maps/CARLA/{map_name}.xodr"
+            )
+        else:
+            map_name = self.header_map
+            map_path = f"../../Scenic/assets/maps/CARLA/{map_name}.xodr"
+        lines.append(f"param map = localPath('{map_path}')")
+        lines.append(f"param carla_map = '{map_name}'")
 
         # NEW: emit weather preset if present
         wline = self._weather_line(ir)
@@ -710,9 +730,36 @@ class ScenicEmitter:
         order = sorted(ir.entities.keys(), key=lambda k: (k != "ego", k))
         for eid in order:
             e = ir.entities[eid]
+            if e.cls in {"WeatherConfig", "TownConfig"}:
+                continue
             ctor = f"new {self._map_class(e.cls)}"
+            attr_parts: List[str] = []
             if e.blueprint:
-                ctor += f' with blueprint "{e.blueprint}"'
+                attr_parts.append(f'blueprint "{e.blueprint}"')
+
+            attrs = dict(e.attrs)
+            spawn_location = attrs.pop("spawn_location", None)
+
+            for k, v in attrs.items():
+                attr_parts.append(f"{k} {self._format_attr_value(v)}")
+
+            if spawn_location and "regionContainedIn" not in attrs:
+                if spawn_location == "lane":
+                    attr_parts.append("regionContainedIn network.drivableRegion")
+                elif spawn_location in {"sidewalk", "curb"}:
+                    attr_parts.append("regionContainedIn network.sidewalkRegion")
+                else:
+                    attr_parts.append(f"# spawn_location={spawn_location}")
+
+            if attr_parts:
+                head = attr_parts[0]
+                tail = []
+                for part in attr_parts[1:]:
+                    if part.startswith("with ") or part.startswith("#"):
+                        tail.append(part)
+                    else:
+                        tail.append(f"with {part}")
+                ctor += " with " + ", ".join([head] + tail)
             provenance = e.created_by or ""
             mods = f"; mods:{','.join(e.modified_by)}" if e.modified_by else ""
             if e.pos or e.heading:
@@ -755,6 +802,13 @@ class ScenicEmitter:
             "TrafficSignalGreen": "Prop",
             "ObstructionBox": "Prop",
         }.get(cls, "Object")
+
+    def _format_attr_value(self, value: Any) -> str:
+        if isinstance(value, bool):
+            return "True" if value else "False"
+        if isinstance(value, (int, float)):
+            return str(value)
+        return f'"{value}"'
 
     def _u(self, v: Any) -> str:
         if isinstance(v, Range):
@@ -931,6 +985,27 @@ class CountBoundMixin:
     def under_max(self, ir: SceneIR, max_count: int, **filters) -> bool:
         return self.count_entities(ir, **filters) < max_count
 
+    def has_capacity(
+        self,
+        ir: SceneIR,
+        *,
+        tag: Optional[str] = None,
+        cls: Optional[str] = None,
+        attrs: Optional[Dict[str, Any]] = None,
+        default: Optional[int] = None,
+        param: Optional[str] = None,
+    ) -> bool:
+        max_instances: Optional[int] = None
+        if param and param in self.params:
+            max_instances = self.params.get(param)
+        if max_instances is None:
+            max_instances = self.params.get("max_instances")
+        if max_instances is None:
+            max_instances = default
+        if max_instances is None:
+            return True
+        return self.count_entities(ir, tag=tag, cls=cls, attrs=attrs) < max_instances
+
     def _ast_to_scenic(self, node: Expr) -> str:
         if isinstance(node, BetweenInclusive):
             lo = self._u(node.lo)
@@ -959,10 +1034,14 @@ class PromptEmitter:
         lines.append("Scene description:")
         lines.append("Entities:")
         for e in ir.entities.values():
+            if e.cls in {"WeatherConfig", "TownConfig"}:
+                continue
             bp = f" (blueprint {e.blueprint})" if e.blueprint else ""
             lines.append(f"- {e.id}: a {e.cls}{bp}")
         rels = []
         for e in ir.entities.values():
+            if e.cls in {"WeatherConfig", "TownConfig"}:
+                continue
             if e.pos:
                 rels.append(self._rel_to_text(e.id, e.pos))
         if rels:

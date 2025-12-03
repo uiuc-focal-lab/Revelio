@@ -38,6 +38,20 @@ class BeamState:
     service_prompt: Optional[str] = None
     service_expected: Optional[str] = None
     concept_snippets: List[str] = None
+    concepts: Dict[str, Concept] = None
+    service_run_path: Optional[str] = None
+
+
+@dataclass
+class ConceptTemplate:
+    key: str
+    factory: Callable[[], Concept]
+
+    def spawn(self) -> Concept:
+        concept = self.factory()
+        concept.memory_key = self.key
+        concept.template_key = self.key
+        return concept
 
 
 @dataclass
@@ -52,10 +66,14 @@ class StepLog:
     service_details: Optional[Dict[str, Any]] = None
     prompt: Optional[str] = None
     expected_answer: Optional[str] = None
+    service_run_path: Optional[str] = None
 
 
 def _wrap_plan_remove(concept: Concept, target_id: str) -> Concept:
     class RemoveWrapper(type(concept)):
+        def preconditions(self_inner, ir2):  # allow remove even if base preconditions fail
+            return True
+
         def instantiate(self_inner, ir2, builder):
             return concept.plan_remove(ir2, builder, target_id)
 
@@ -64,6 +82,9 @@ def _wrap_plan_remove(concept: Concept, target_id: str) -> Concept:
 
 def _wrap_plan_modify(concept: Concept, target_id: str) -> Concept:
     class ModifyWrapper(type(concept)):
+        def preconditions(self_inner, ir2):  # bypass original add precondition for modifies
+            return True
+
         def instantiate(self_inner, ir2, builder):
             return concept.plan_modify(ir2, builder, target_id)
 
@@ -129,18 +150,18 @@ class ConceptMemory:
         except Exception:
             pass
 
-    def key(self, concept: Concept) -> str:
-        return concept.__class__.__name__
+    def key(self, obj: Any) -> str:
+        return getattr(obj, "memory_key", getattr(obj, "template_key", obj.__class__.__name__))
 
-    def has(self, concept: Concept) -> bool:
-        return self.key(concept) in self.stats
+    def has(self, obj: Any) -> bool:
+        return self.key(obj) in self.stats
 
-    def mean(self, concept: Concept) -> float:
-        rec = self.stats.get(self.key(concept))
+    def mean(self, obj: Any) -> float:
+        rec = self.stats.get(self.key(obj))
         return float(rec["mean"]) if rec else 0.0
 
-    def update(self, concept: Concept, score: float):
-        k = self.key(concept)
+    def update(self, obj: Any, score: float):
+        k = self.key(obj)
         rec = self.stats.get(k, {"mean": 0.0, "n": 0.0})
         n = rec["n"] + 1.0
         mean = rec["mean"] + (score - rec["mean"]) / n
@@ -152,17 +173,17 @@ def run_gcd_beam_search(
     seed: Optional[int] = None,
     beam_width: int = 3,
     max_depth: int = 3,
-    concept_catalog: List[Concept],
+    concept_catalog: List[ConceptTemplate],
     scenic_capabilities: Optional[CapabilitySet] = None,
     evaluate_rigid: Optional[Callable[[SceneIR], List[str]]] = None,
     stochastic: bool = False,
     selection_noise: float = 0.2,
     # Exploit/Explore scheduling
-    exploit_k0: int = 2,
-    exploit_k_delta: int = 1,
-    exploit_k_max: int = 6,
-    explore_m0: int = 4,
-    explore_m_delta: int = 1,
+    exploit_k0: int = 3,
+    exploit_k_delta: int = 2,
+    exploit_k_max: int = 20,
+    explore_m0: int = 16,
+    explore_m_delta: int = 2,
     memory_path: Optional[str] = os.path.join(os.path.dirname(__file__), "memory.json"),
     expensive_evaluator: Optional[
         Callable[[SceneIR, List[Concept]], Dict[str, float]]
@@ -182,7 +203,7 @@ def run_gcd_beam_search(
     )
     memory = ConceptMemory(memory_path)
 
-    eval_cache: Dict[str, ScenicEvalResult] = {}
+    eval_cache: Dict[str, Tuple[ScenicEvalResult, Optional[str]]] = {}
     temp_root_path: Optional[Path] = None
     if scenic_eval_config is not None:
         temp_root_path = (
@@ -197,6 +218,7 @@ def run_gcd_beam_search(
         parent_state: BeamState,
         depth_index: int,
         concept: Concept,
+        concept_map: Dict[str, Concept],
     ) -> Optional[BeamState]:
         matches = rule_engine.match(ir_candidate)
         prompt_context = collect_prompt_snippets(ir_candidate, [concept])
@@ -207,6 +229,7 @@ def run_gcd_beam_search(
         scenic_text: Optional[str] = None
         prompt: Optional[str] = None
         expected: Optional[str] = None
+        run_path: Optional[str] = None
 
         concept_snippets = list(parent_state.concept_snippets or [])
         for snippet in prompt_context:
@@ -230,8 +253,8 @@ def run_gcd_beam_search(
                 cache_key = hashlib.sha1(
                     (scenic_text + prompt + expected).encode("utf-8")
                 ).hexdigest()
-                result = eval_cache.get(cache_key)
-                if result is None:
+                cached = eval_cache.get(cache_key)
+                if cached is None:
                     assert temp_root_path is not None
                     tmp_file = _materialize_scenic(scenic_text, temp_root_path)
                     try:
@@ -241,12 +264,15 @@ def run_gcd_beam_search(
                             prompt=prompt,
                             expected_answer=expected,
                         )
+                        run_path = str(tmp_file)
                     finally:
                         try:
                             tmp_file.unlink()
                         except FileNotFoundError:
                             pass
-                    eval_cache[cache_key] = result
+                    eval_cache[cache_key] = (result, run_path)
+                else:
+                    result, run_path = cached
                 if result.accuracy < 0:
                     logs.append(
                         StepLog(
@@ -260,6 +286,7 @@ def run_gcd_beam_search(
                             service_details=result.details,
                             prompt=prompt,
                             expected_answer=expected,
+                            service_run_path=run_path,
                         )
                     )
                     return None
@@ -275,8 +302,8 @@ def run_gcd_beam_search(
                 cache_key = hashlib.sha1(
                     (scenic_text + prompt + expected).encode("utf-8")
                 ).hexdigest()
-                result = eval_cache.get(cache_key)
-                if result is None:
+                cached = eval_cache.get(cache_key)
+                if cached is None:
                     assert temp_root_path is not None
                     tmp_file = _materialize_scenic(scenic_text, temp_root_path)
                     try:
@@ -286,12 +313,15 @@ def run_gcd_beam_search(
                             prompt=prompt,
                             expected_answer=expected,
                         )
+                        run_path = str(tmp_file)
                     finally:
                         try:
                             tmp_file.unlink()
                         except FileNotFoundError:
                             pass
-                    eval_cache[cache_key] = result
+                    eval_cache[cache_key] = (result, run_path)
+                else:
+                    result, run_path = cached
                 if result.accuracy < 0:
                     logs.append(
                         StepLog(
@@ -321,6 +351,8 @@ def run_gcd_beam_search(
             service_prompt=prompt,
             service_expected=expected,
             concept_snippets=new_concept_snippets or concept_snippets,
+            concepts=concept_map,
+            service_run_path=run_path,
         )
         logs.append(
             StepLog(
@@ -333,6 +365,7 @@ def run_gcd_beam_search(
                 service_details=details,
                 prompt=prompt,
                 expected_answer=expected,
+                service_run_path=run_path,
             )
         )
         return candidate_state
@@ -344,10 +377,11 @@ def run_gcd_beam_search(
         applied=[],
         score=_score(initial_ir, rule_engine),
         concept_snippets=[],
+        concepts={},
     )
     beam: List[BeamState] = [initial_state]
 
-    for _depth in range(max_depth):
+    for depth_index in range(max_depth):
         candidates: List[BeamState] = []
         for state in beam:
             # Compute rigid lockset for this state
@@ -359,11 +393,11 @@ def run_gcd_beam_search(
                     lockset |= ws
             # Select exploit/explore concepts for this depth
             # Partition
-            exploit_pool = [c for c in concept_catalog if memory.has(c)]
-            explore_pool = [c for c in concept_catalog if not memory.has(c)]
+            exploit_pool = [tpl for tpl in concept_catalog if memory.has(tpl)]
+            explore_pool = [tpl for tpl in concept_catalog if not memory.has(tpl)]
             # Compute k/m for this depth index relative to outer loop _depth
-            k = min(exploit_k0 + _depth * exploit_k_delta, exploit_k_max)
-            m = max(explore_m0 - _depth * explore_m_delta, 0)
+            k = min(exploit_k0 + depth_index * exploit_k_delta, exploit_k_max)
+            m = max(explore_m0 - depth_index * explore_m_delta, 0)
             # Rank exploit by mean desc
             exploit_pool.sort(key=lambda c: memory.mean(c), reverse=True)
             exploit_sel = exploit_pool[:k]
@@ -373,63 +407,87 @@ def run_gcd_beam_search(
                 if explore_pool
                 else []
             )
-            concepts = exploit_sel + explore_sel
-            # Randomize order per state to increase variety
-            random.shuffle(concepts)
-            for c in concepts:
+            templates = exploit_sel + explore_sel
+            random.shuffle(templates)
+
+            # Add new concepts
+            for tpl in templates:
+                concept = tpl.spawn()
+                if not concept.preconditions(state.ir):
+                    continue
                 ir_copy = _clone_ir(state.ir)
-                ir_new = engine.apply_concepts([c], base_ir=ir_copy)
-                # If this concept writes into any rigid-locked fields, skip
-                ws_new = ir_new.concept_writes.get(c.id, set())
+                ir_new = engine.apply_concepts([concept], base_ir=ir_copy)
+                ws_new = ir_new.concept_writes.get(concept.id, set())
                 if lockset & ws_new:
                     continue
                 issues = linter.run(ir_new)
                 if any(i.level == "ERROR" for i in issues):
                     continue
+                concept_map = dict(state.concepts)
+                concept_map[concept.id] = concept
                 candidate_state = build_candidate(
-                    ir_new, f"{c.id}:add", state, _depth, c
+                    ir_new,
+                    f"{concept.id}:add",
+                    state,
+                    depth_index,
+                    concept,
+                    concept_map,
                 )
                 if candidate_state:
                     candidates.append(candidate_state)
 
-                # Remove candidates for this concept's targets
-                targets = c.find_targets(state.ir)
-                targets = list(targets)
+            # Remove and modify existing concepts
+            for concept_id, concept_inst in state.concepts.items():
+                targets = list(concept_inst.find_targets(state.ir))
+                if not targets:
+                    continue
                 random.shuffle(targets)
+
                 for eid in targets:
-                    # plan remove
-                    ir_r = _clone_ir(state.ir)
-                    # Build a tiny concept wrapper to emit a remove plan using concept hooks
-                    rem = _wrap_plan_remove(c, eid)
-                    ir_r2 = engine.apply_concepts([rem], base_ir=ir_r)
-                    ws_rem = ir_r2.concept_writes.get(c.id, set())
+                    rem = _wrap_plan_remove(concept_inst, eid)
+                    ir_removed = engine.apply_concepts([rem], base_ir=_clone_ir(state.ir))
+                    ws_rem = ir_removed.concept_writes.get(concept_inst.id, set())
                     if lockset & ws_rem:
                         continue
-                    issues_r = linter.run(ir_r2)
+                    issues_r = linter.run(ir_removed)
                     if any(i.level == "ERROR" for i in issues_r):
                         continue
-                    cand_remove = build_candidate(
-                        ir_r2, f"{c.id}:remove({eid})", state, _depth, rem
+                    concept_map = dict(state.concepts)
+                    remaining = concept_inst.find_targets(ir_removed)
+                    if not remaining:
+                        concept_map.pop(concept_id, None)
+                    candidate_state = build_candidate(
+                        ir_removed,
+                        f"{concept_inst.id}:remove({eid})",
+                        state,
+                        depth_index,
+                        rem,
+                        concept_map,
                     )
-                    if cand_remove:
-                        candidates.append(cand_remove)
+                    if candidate_state:
+                        candidates.append(candidate_state)
 
-                    # plan modify (default remove+add)
-                    ir_m = _clone_ir(state.ir)
-
-                    modc = _wrap_plan_modify(c, eid)
-                    ir_m2 = engine.apply_concepts([modc], base_ir=ir_m)
-                    ws_mod = ir_m2.concept_writes.get(c.id, set())
+                for eid in targets:
+                    modc = _wrap_plan_modify(concept_inst, eid)
+                    ir_modified = engine.apply_concepts([modc], base_ir=_clone_ir(state.ir))
+                    ws_mod = ir_modified.concept_writes.get(concept_inst.id, set())
                     if lockset & ws_mod:
                         continue
-                    issues_m = linter.run(ir_m2)
+                    issues_m = linter.run(ir_modified)
                     if any(i.level == "ERROR" for i in issues_m):
                         continue
-                    cand_modify = build_candidate(
-                        ir_m2, f"{c.id}:modify({eid})", state, _depth, modc
+                    concept_map = dict(state.concepts)
+                    concept_map[concept_id] = concept_inst
+                    candidate_state = build_candidate(
+                        ir_modified,
+                        f"{concept_inst.id}:modify({eid})",
+                        state,
+                        depth_index,
+                        modc,
+                        concept_map,
                     )
-                    if cand_modify:
-                        candidates.append(cand_modify)
+                    if candidate_state:
+                        candidates.append(candidate_state)
         if not candidates:
             break
         # Stochastic selection: add small noise before selecting top-k
