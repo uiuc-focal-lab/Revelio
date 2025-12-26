@@ -26,6 +26,7 @@ from scenic_builder.unified_scene_system import (
     ScenicEmitter,
     collect_prompt_snippets,
 )
+from scenic_builder.mode_registry import get_mode_registry
 
 
 @dataclass
@@ -121,6 +122,59 @@ def _materialize_scenic(text: str, root: Path) -> Path:
         return Path(tmp.name)
 
 
+def _evaluate_artifact(
+    config: ScenicEvalConfig,
+    artifact_text: str,
+    prompt: str,
+    expected: str,
+    temp_root_path: Optional[Path],
+) -> ScenicEvalResult:
+    """Evaluate artifact based on mode (abstract - NO IF STATEMENTS in caller!)."""
+    # Check both direct field and extra_payload for eval_mode
+    mode = getattr(config, "eval_mode", None) or config.extra_payload.get("eval_mode", "scenic")
+    print(f"[_evaluate_artifact] Mode: {mode}, scene_description length: {len(artifact_text) if artifact_text else 0}")
+    
+    if mode == "tabletop":
+        # For tabletop, pass scene_description directly (text, not file)
+        tabletop_config = ScenicEvalConfig(
+            endpoint=config.endpoint,
+            llm_name=config.llm_name,
+            num_examples=config.num_examples,
+            vlm_cuda_device=config.vlm_cuda_device,
+            output_root=config.output_root,
+            eval_mode="tabletop",
+            scene_description=artifact_text,  # Text description, not file path
+            default_prompt=prompt,
+            default_expected_answer=expected,
+            image_generator=config.image_generator,  # Pass image generator config
+            image_generator_device=config.image_generator_device,
+            image_generator_model=config.image_generator_model,
+        )
+        # Use a dummy path (will be ignored in tabletop mode)
+        return call_scenic_eval(
+            tabletop_config,
+            Path("/tmp/dummy.scenic"),  # Ignored in tabletop mode
+            prompt=prompt,
+            expected_answer=expected,
+        )
+    else:
+        # For scenic, create file
+        assert temp_root_path is not None
+        tmp_file = _materialize_scenic(artifact_text, temp_root_path)
+        try:
+            return call_scenic_eval(
+                config,
+                tmp_file,
+                prompt=prompt,
+                expected_answer=expected,
+            )
+        finally:
+            try:
+                tmp_file.unlink()
+            except FileNotFoundError:
+                pass
+
+
 class ConceptMemory:
     """Simple JSON-backed memory of concept class performance.
 
@@ -173,7 +227,7 @@ def run_gcd_beam_search(
     seed: Optional[int] = None,
     beam_width: int = 3,
     max_depth: int = 3,
-    concept_catalog: List[ConceptTemplate],
+    concept_catalog: Optional[List[ConceptTemplate]] = None,
     scenic_capabilities: Optional[CapabilitySet] = None,
     evaluate_rigid: Optional[Callable[[SceneIR], List[str]]] = None,
     stochastic: bool = False,
@@ -190,17 +244,30 @@ def run_gcd_beam_search(
     ] = None,
     scenic_eval_config: Optional[ScenicEvalConfig] = None,
     temp_dir: Optional[str] = None,
+    mode: Optional[str] = None,  # NEW: explicit mode parameter
 ) -> Tuple[BeamState, str, List[StepLog]]:
     if seed is not None:
         random.seed(seed)
-    rule_engine = RuleEngine(RULES_EXT)
-    linter = Linter()
-    if scenic_capabilities is None:
-        scenic_capabilities = CapabilitySet(has_road_direction=False)
-    scenic_emitter = ScenicEmitter(scenic_capabilities)
-    engine = CompositionEngine(
-        emitter=scenic_emitter, linter=linter, rule_engine=rule_engine
-    )
+    
+    # Determine mode from config or parameter
+    if mode is None and scenic_eval_config:
+        mode = scenic_eval_config.extra_payload.get("eval_mode", "scenic")
+    mode = mode or "scenic"
+    
+    # Get mode config from registry (NO IF STATEMENTS!)
+    registry = get_mode_registry()
+    mode_config = registry.get_mode(mode)
+    registry.set_current_mode(mode)
+    
+    # Use mode config components (NO IF STATEMENTS!)
+    rule_engine = mode_config.rule_engine
+    linter = mode_config.linter
+    engine = mode_config.create_composition_engine()
+    
+    # Get concept catalog
+    if concept_catalog is None:
+        concept_catalog = mode_config.concept_catalog_factory()
+
     memory = ConceptMemory(memory_path)
 
     eval_cache: Dict[str, Tuple[ScenicEvalResult, Optional[str]]] = {}
@@ -236,40 +303,49 @@ def run_gcd_beam_search(
             if snippet not in concept_snippets:
                 concept_snippets.append(snippet)
         new_concept_snippets = concept_snippets
+
         if scenic_eval_config is not None:
-            scenic_output = scenic_emitter.lower_and_render(ir_candidate)
-            scenic_text = scenic_output.artifact
+            # ------------------------------------------------------------
+            # [CHANGED] Use the selected emitter (Scenic or Tabletop)
+            # ------------------------------------------------------------
+            render_output = engine.emitter.lower_and_render(ir_candidate)
+            artifact_text = render_output.artifact
+            scenic_text = artifact_text  # keep name for logging compatibility
+            # ------------------------------------------------------------
+
             prompt_parts = list(concept_snippets)
             if matches:
                 top_match = matches[0]
                 prompt_parts.append(top_match.get("question"))
                 expected = top_match.get("answer")
+            else:
+                print(f"[BEAM SEARCH] No rule matches for action {action_label}")
+                # Use default prompt/answer as fallback when no rules match
+                if scenic_eval_config.default_prompt and scenic_eval_config.default_expected_answer:
+                    prompt_parts.append(scenic_eval_config.default_prompt)
+                    expected = scenic_eval_config.default_expected_answer
             if prompt_parts:
                 prompt = "\n".join(prompt_parts)
             else:
                 details = {"warning": "no_rule_match"}
+                print(f"[BEAM SEARCH] No prompt parts for action {action_label}")
 
             if prompt and expected:
+                print(f"[BEAM SEARCH] Calling evaluation for action {action_label}: prompt length={len(prompt)}, expected={expected[:50] if expected else 'None'}")
                 cache_key = hashlib.sha1(
                     (scenic_text + prompt + expected).encode("utf-8")
                 ).hexdigest()
                 cached = eval_cache.get(cache_key)
                 if cached is None:
-                    assert temp_root_path is not None
-                    tmp_file = _materialize_scenic(scenic_text, temp_root_path)
-                    try:
-                        result = call_scenic_eval(
-                            scenic_eval_config,
-                            tmp_file,
-                            prompt=prompt,
-                            expected_answer=expected,
-                        )
-                        run_path = str(tmp_file)
-                    finally:
-                        try:
-                            tmp_file.unlink()
-                        except FileNotFoundError:
-                            pass
+                    # Use mode-aware evaluation helper
+                    result = _evaluate_artifact(
+                        scenic_eval_config,
+                        artifact_text,
+                        prompt,
+                        expected,
+                        temp_root_path,
+                    )
+                    run_path = None  # Not needed for caching
                     eval_cache[cache_key] = (result, run_path)
                 else:
                     result, run_path = cached
@@ -282,7 +358,7 @@ def run_gcd_beam_search(
                             score=float("-inf"),
                             accuracy=-1.0,
                             service_error=result.details,
-                            scenic_artifact=scenic_text,
+                            scenic_artifact=artifact_text,
                             service_details=result.details,
                             prompt=prompt,
                             expected_answer=expected,
@@ -292,7 +368,11 @@ def run_gcd_beam_search(
                     return None
                 accuracy = result.accuracy
                 details = result.details
-                score_val = base_score - accuracy
+                # Debug: print details when accuracy is None
+                if accuracy is None and details:
+                    print(f"\n[BEAM SEARCH] Evaluation returned accuracy=None. Details: {details}")
+                if accuracy is not None:
+                    score_val = base_score - accuracy
             elif (
                 scenic_eval_config.default_prompt
                 and scenic_eval_config.default_expected_answer
@@ -300,25 +380,19 @@ def run_gcd_beam_search(
                 prompt = scenic_eval_config.default_prompt
                 expected = scenic_eval_config.default_expected_answer
                 cache_key = hashlib.sha1(
-                    (scenic_text + prompt + expected).encode("utf-8")
+                    (artifact_text + prompt + expected).encode("utf-8")
                 ).hexdigest()
                 cached = eval_cache.get(cache_key)
                 if cached is None:
-                    assert temp_root_path is not None
-                    tmp_file = _materialize_scenic(scenic_text, temp_root_path)
-                    try:
-                        result = call_scenic_eval(
-                            scenic_eval_config,
-                            tmp_file,
-                            prompt=prompt,
-                            expected_answer=expected,
-                        )
-                        run_path = str(tmp_file)
-                    finally:
-                        try:
-                            tmp_file.unlink()
-                        except FileNotFoundError:
-                            pass
+                    # Use mode-aware evaluation helper
+                    result = _evaluate_artifact(
+                        scenic_eval_config,
+                        artifact_text,
+                        prompt,
+                        expected,
+                        temp_root_path,
+                    )
+                    run_path = None
                     eval_cache[cache_key] = (result, run_path)
                 else:
                     result, run_path = cached
@@ -331,7 +405,7 @@ def run_gcd_beam_search(
                             score=float("-inf"),
                             accuracy=-1.0,
                             service_error=result.details,
-                            scenic_artifact=scenic_text,
+                            scenic_artifact=artifact_text,
                             service_details=result.details,
                             prompt=prompt,
                             expected_answer=expected,
@@ -340,7 +414,8 @@ def run_gcd_beam_search(
                     return None
                 accuracy = result.accuracy
                 details = result.details
-                score_val = base_score - accuracy
+                if accuracy is not None:
+                    score_val = base_score - accuracy
 
         candidate_state = BeamState(
             ir=ir_candidate,
@@ -381,7 +456,10 @@ def run_gcd_beam_search(
     )
     beam: List[BeamState] = [initial_state]
 
+    print(f"\n[BEAM SEARCH] Starting with beam_width={beam_width}, max_depth={max_depth}")
+    
     for depth_index in range(max_depth):
+        print(f"[BEAM SEARCH] Depth {depth_index + 1}/{max_depth}, beam size: {len(beam)}")
         candidates: List[BeamState] = []
         for state in beam:
             # Compute rigid lockset for this state
@@ -489,6 +567,7 @@ def run_gcd_beam_search(
                     if candidate_state:
                         candidates.append(candidate_state)
         if not candidates:
+            print(f"[BEAM SEARCH] No candidates at depth {depth_index + 1}, terminating early")
             break
         # Stochastic selection: add small noise before selecting top-k
         if stochastic and candidates:
@@ -500,6 +579,8 @@ def run_gcd_beam_search(
         else:
             candidates.sort(key=lambda s: s.score, reverse=True)
             beam = candidates[:beam_width]
+        
+        print(f"[BEAM SEARCH] Selected {len(beam)} states for next depth (requested beam_width={beam_width})")
 
     evaluated_states = [s for s in beam if s.service_accuracy is not None]
     if evaluated_states:

@@ -50,6 +50,7 @@ from scenic_builder.unified_scene_system import (
     SceneIR,
     ScenicEmitter,
 )
+from scenic_builder.mode_registry import get_mode_registry
 
 WEATHER_PRESETS = [
     "Default",
@@ -472,18 +473,40 @@ def _evaluate_scene(
 
     with tempfile.TemporaryDirectory() as tmp:
         scenic_path = Path(tmp) / "demo.scenic"
-        scenic_path.write_text(scenic_view.artifact)
-        result = call_scenic_eval(
-            eval_config,
-            scenic_path,
-            prompt=prompt_text,
-            expected_answer=expected,
-            evaluation_method=method,
-        )
+
+        if eval_config and eval_config.extra_payload.get("eval_mode") == "tabletop":
+        # send description as scene_description
+            print("[demo] Sending tabletop scene description to eval backend.")
+            # call_scenic_eval still expects a file path, but we send a dummy file
+            dummy_scenic = Path(tmp) / "dummy.scenic"
+            dummy_scenic.write_text("# dummy placeholder")
+
+            # patch eval_config to inject description
+            eval_config.extra_payload["scene_description"] = scenic_view.artifact
+
+            result = call_scenic_eval(
+                eval_config,
+                dummy_scenic,
+                prompt=prompt_text,
+                expected_answer=expected,
+                evaluation_method=method,
+            )
+        else:
+            scenic_path.write_text(scenic_view.artifact)
+            result = call_scenic_eval(
+                eval_config,
+                scenic_path,
+                prompt=prompt_text,
+                expected_answer=expected,
+                evaluation_method=method,
+            )
     if result.accuracy is None:
         print(
             "\n[SERVICE] Scenic scene was non-formable (no frames). Beam search prunes this branch."
         )
+        # Debug: show details when accuracy is None
+        if result.details:
+            print(f"[SERVICE] Debug details: {result.details}")
     elif result.accuracy < 0:
         print("\n[SERVICE] Evaluation error:", result.details)
     else:
@@ -501,36 +524,45 @@ def run_demo(
     max_depth: int,
     beam_seed: Optional[int],
     stochastic: bool,
+    mode: Optional[str] = None,  # Allow explicit mode override
 ) -> None:
-    rule_engine = RuleEngine(RULES_EXT)
-    linter = Linter()
-    capabilities = CapabilitySet(has_road_direction=False)
-    scenic_engine = CompositionEngine(
-        ScenicEmitter(capabilities),
-        linter=linter,
-        rule_engine=rule_engine,
-    )
+    # Use mode registry (NO IF STATEMENTS!)
+    registry = get_mode_registry()
+    
+    # Determine mode
+    if mode is None:
+        if eval_config:
+            mode = eval_config.extra_payload.get("eval_mode", "scenic")
+        else:
+            mode = "scenic"
+    
+    # Get mode config
+    mode_config = registry.get_mode(mode)
+    registry.set_current_mode(mode)
+    
+    # Use mode config components (NO IF STATEMENTS!)
+    rule_engine = mode_config.rule_engine
+    linter = mode_config.linter
+    scenic_engine = mode_config.create_composition_engine()
+    
+    # Create prompt engine (shared across modes)
     prompt_engine = CompositionEngine(
         PromptEmitter(), linter=linter, rule_engine=rule_engine
     )
 
-    scenarios = build_scenarios()
-    if not run_beam:
-        for scenario in scenarios:
-            _, scenic_view, prompt_view = _emit_scene(scenic_engine, prompt_engine, scenario)
-            _print_scene(scenario, scenic_view, prompt_view)
-            if eval_config is not None:
-                _evaluate_scene(eval_config, scenic_view, prompt_view)
-
+    # Get concept catalog from mode config
+    concept_catalog = mode_config.concept_catalog_factory()
+    
     if run_beam:
         run_beam_demo(
             eval_config,
-            catalog=build_catalog(),
-            capabilities=capabilities,
+            catalog=concept_catalog,
+            capabilities=mode_config.capabilities,
             beam_width=beam_width,
             max_depth=max_depth,
             beam_seed=beam_seed,
             stochastic=stochastic,
+            mode=mode,
         )
 
 
@@ -543,10 +575,12 @@ def run_beam_demo(
     max_depth: int,
     beam_seed: Optional[int],
     stochastic: bool,
+    mode: Optional[str] = None,
 ) -> None:
     print("\n" + "=" * 72)
     print("GCD BEAM SEARCH DEMO")
     print("=" * 72)
+    print(f"Configuration: beam_width={beam_width}, max_depth={max_depth}, stochastic={stochastic}")
 
     with tempfile.TemporaryDirectory(prefix="demo_beam_") as tmp_dir:
         best_state, scenic_artifact, logs = run_gcd_beam_search(
@@ -559,6 +593,7 @@ def run_beam_demo(
             selection_noise=0.2 if stochastic else 0.0,
             scenic_eval_config=eval_config,
             temp_dir=Path(tmp_dir),
+            mode=mode,
         )
 
     print(f"Applied concepts: {best_state.applied}")
@@ -634,7 +669,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--beam-depth",
         type=int,
-        default=4,
+        default=3,
         help="Maximum depth explored in the beam-search demo.",
     )
     parser.add_argument(
@@ -648,15 +683,61 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Disable stochastic selection noise in the beam search demo.",
     )
+    parser.add_argument(
+        "--tabletop",
+        action="store_true",
+        help="Use the tabletop pipeline instead of Scenic + CARLA."
+    )
+    parser.add_argument(
+        "--image-generator",
+        type=str,
+        default=os.environ.get("IMAGE_GENERATOR", "placeholder"),
+        help="Image generator type: 'gemini' or 'placeholder'.",
+    )
+    parser.add_argument(
+        "--image-generator-device",
+        type=int,
+        default=int(os.environ.get("IMAGE_GENERATOR_DEVICE", "0")),
+        help="CUDA device for local image generators.",
+    )
+    parser.add_argument(
+        "--image-generator-model",
+        type=str,
+        default=os.environ.get("IMAGE_GENERATOR_MODEL"),
+        help="Model ID override for image generators (e.g., 'runwayml/stable-diffusion-v1-5').",
+    )
+
     return parser.parse_args()
 
 
 def maybe_make_eval_config(args: argparse.Namespace) -> Optional[ScenicEvalConfig]:
     if not args.eval_endpoint:
-        print(
-            "[demo] No eval endpoint provided; scenes will be emitted without service calls."
-        )
+        print("[demo] No eval endpoint provided; scenes will be emitted without service calls.")
         return None
+
+    # ---------------------------------------------------------------
+    # TABLETOP MODE CONFIG
+    # ---------------------------------------------------------------
+    if args.tabletop:
+        print(f"[demo] Using TABLETOP evaluation backend with image generator: {args.image_generator}")
+        return ScenicEvalConfig(
+            endpoint=args.eval_endpoint,
+            llm_name=args.llm_name,
+            num_examples=args.num_examples,
+            carla_gpu_device=args.carla_gpu,   # ignored in tabletop mode
+            vlm_cuda_device=args.vlm_gpu,
+            eval_mode="tabletop",
+            image_generator=args.image_generator,
+            image_generator_device=args.image_generator_device,
+            image_generator_model=args.image_generator_model,
+            # Fallback prompt/answer when no rules match (but prefer rule-based when available)
+            default_prompt="Describe what you see in this image.",
+            default_expected_answer="table",
+        )
+
+    # ---------------------------------------------------------------
+    # DEFAULT: Scenic + CARLA backend
+    # ---------------------------------------------------------------
     return ScenicEvalConfig(
         endpoint=args.eval_endpoint,
         llm_name=args.llm_name,
@@ -666,9 +747,16 @@ def maybe_make_eval_config(args: argparse.Namespace) -> Optional[ScenicEvalConfi
     )
 
 
+
 def main() -> None:
     args = parse_args()
     eval_config = maybe_make_eval_config(args)
+    # Determine mode from args or config
+    mode = None
+    if args.tabletop:
+        mode = "tabletop"
+    elif eval_config:
+        mode = eval_config.extra_payload.get("eval_mode", "scenic")
     run_demo(
         eval_config,
         run_beam=not args.no_beam,
@@ -676,6 +764,7 @@ def main() -> None:
         max_depth=args.beam_depth,
         beam_seed=None if args.beam_seed < 0 else args.beam_seed,
         stochastic=not args.deterministic,
+        mode=mode,
     )
 
 

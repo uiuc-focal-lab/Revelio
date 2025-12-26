@@ -1,4 +1,4 @@
-"""Client helpers for invoking the Scenic → CARLA eval FastAPI service."""
+"""Client helpers for invoking the Scenic → CARLA or Tabletop eval FastAPI service."""
 
 from __future__ import annotations
 
@@ -35,6 +35,14 @@ class ScenicEvalConfig:
     default_expected_answer: Optional[str] = None
     default_evaluation_method: str = "answer-in-response"
 
+    # <<< ADDED FOR TABLETOP >>>
+    eval_mode: str = "scenic"  # either "scenic" or "tabletop"
+    scene_description: Optional[str] = None
+    image_generator: str = "placeholder"  # "dalle3", "stable-diffusion", "flux", "placeholder"
+    image_generator_device: int = 0  # CUDA device for local generators
+    image_generator_model: Optional[str] = None  # Optional model ID override
+    # <<< END ADDITION >>>
+
 
 @dataclass
 class ScenicEvalResult:
@@ -49,6 +57,7 @@ def _build_payload(
     expected_answer: Optional[str],
     evaluation_method: Optional[str],
 ) -> Dict[str, Any]:
+
     prompt_value = prompt if prompt is not None else config.default_prompt
     expected_value = (
         expected_answer
@@ -61,8 +70,45 @@ def _build_payload(
         else config.default_evaluation_method
     )
     if not prompt_value or not expected_value:
-        raise ValueError("Scenic evaluation requires a prompt and expected_answer")
-    payload: Dict[str, Any] = {
+        raise ValueError("Evaluation requires a prompt and expected_answer")
+
+    payload: Dict[str, Any] = {}
+
+    # ---------------------------------------------------------
+    # <<< ADDED FOR TABLETOP MODE >>>
+    # We branch the payload shape based on eval_mode.
+    # Tabletop mode *does not* require scenic_path or any CARLA fields.
+    # ---------------------------------------------------------
+    if config.eval_mode == "tabletop":
+        if not config.scene_description:
+            raise ValueError(f"scene_description is required for tabletop mode. Config has: eval_mode={config.eval_mode}, scene_description={config.scene_description}")
+        payload = {
+            "eval_mode": "tabletop",
+            "scene_description": config.scene_description,
+            "prompt": prompt_value,
+            "expected_answer": expected_value,
+            "evaluation_method": method_value,
+            "llm_name": config.llm_name,
+            "num_examples": config.num_examples,
+            "vlm_cuda_device": config.vlm_cuda_device,
+            "output_root": config.output_root,
+            "image_generator": config.image_generator,
+            "image_generator_device": config.image_generator_device,
+        }
+        if config.image_generator_model:
+            payload["image_generator_model"] = config.image_generator_model
+        print(f"[_build_payload] Tabletop payload: scene_description length={len(config.scene_description) if config.scene_description else 0}, image_generator={config.image_generator}")
+        # Add any user supplied extra payloads
+        if config.extra_payload:
+            payload.update(config.extra_payload)
+        return payload
+    # <<< END ADDITION >>>
+    # ---------------------------------------------------------
+
+    # ---------------------------------------------------------
+    # Scenic mode (existing behavior)
+    # ---------------------------------------------------------
+    payload = {
         "scenic_path": str(scenic_path),
         "use_frame_num": config.use_frame_num,
         "prompt": prompt_value,
@@ -77,7 +123,12 @@ def _build_payload(
         "carla_gpu_device": config.carla_gpu_device,
         "vlm_cuda_device": config.vlm_cuda_device,
         "output_root": config.output_root,
+        # <<< ADDED FOR TABLETOP COMPATIBILITY >>>
+        "eval_mode": "scenic",
+        "scene_description": None,
+        # <<< END ADDITION >>>
     }
+
     if config.seeds is not None:
         payload["seeds"] = config.seeds
     if config.extra_payload:
@@ -93,19 +144,19 @@ def call_scenic_eval(
     expected_answer: Optional[str] = None,
     evaluation_method: Optional[str] = None,
 ) -> ScenicEvalResult:
-    """Invoke the Scenic eval service and normalise error handling.
+    """Invoke the Scenic or Tabletop eval service and normalise error handling.
 
-    ``accuracy`` is ``-1`` when the request fails or returns a non-success
-    response; ``details`` always contains the raw JSON or error metadata.
+    accuracy = -1 when the request fails.
     """
 
     payload = _build_payload(
         config,
-        scenic_path.resolve(),
+        scenic_path.resolve(),  # ignored in tabletop mode
         prompt,
         expected_answer,
         evaluation_method,
     )
+
     data = json.dumps(payload).encode("utf-8")
     req = request.Request(
         config.endpoint,
@@ -114,26 +165,43 @@ def call_scenic_eval(
         method="POST",
     )
     try:
+        print(f"[CLIENT] Calling evaluation service: {config.endpoint}, mode={config.eval_mode}")
         with request.urlopen(req, timeout=config.timeout_seconds) as resp:
             body = resp.read().decode("utf-8") or "{}"
             try:
                 parsed = json.loads(body)
             except json.JSONDecodeError:
-                return ScenicEvalResult(-1.0, {"error": "invalid_json", "body": body})
+                print(f"[CLIENT] Invalid JSON response: {body[:200]}")
+                return ScenicEvalResult(
+                    -1.0, {"error": "invalid_json", "body": body}
+                )
+
             acc = parsed.get("accuracy")
+            print(f"[CLIENT] Service response: accuracy={acc}, total={parsed.get('total', 'N/A')}, details keys={list(parsed.keys())}")
             if isinstance(acc, (int, float)):
                 return ScenicEvalResult(float(acc), parsed)
             if acc is None:
                 return ScenicEvalResult(None, parsed)
+
             return ScenicEvalResult(
                 -1.0, {"error": "unexpected_accuracy", "payload": parsed}
             )
+
     except error.HTTPError as exc:
         message = exc.read().decode("utf-8", errors="replace")
+        print(f"[CLIENT] HTTP Error {exc.code}: {message[:200]}")
         return ScenicEvalResult(
             -1.0, {"error": "http_error", "status": exc.code, "body": message}
         )
     except error.URLError as exc:
-        return ScenicEvalResult(-1.0, {"error": "url_error", "reason": str(exc.reason)})
-    except Exception as exc:  # pragma: no cover - catch-all for robustness
-        return ScenicEvalResult(-1.0, {"error": "exception", "message": str(exc)})
+        print(f"[CLIENT] URL Error: {exc.reason}")
+        return ScenicEvalResult(
+            -1.0, {"error": "url_error", "reason": str(exc.reason)}
+        )
+    except Exception as exc:  # catch-all
+        print(f"[CLIENT] Exception: {exc}")
+        import traceback
+        traceback.print_exc()
+        return ScenicEvalResult(
+            -1.0, {"error": "exception", "message": str(exc)}
+        )

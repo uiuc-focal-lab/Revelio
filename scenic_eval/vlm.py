@@ -101,6 +101,9 @@ class VLMManager:
             self.processor = AutoProcessor.from_pretrained(
                 model_id, trust_remote_code=True
             )
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                model_id, trust_remote_code=True
+            )
             self.model = AutoModelForCausalLM.from_pretrained(model_id, **model_kwargs)
             if not dev.startswith("cuda"):
                 self.model.to(dev)
@@ -159,24 +162,26 @@ class VLMManager:
         if _is_phi3_vision(self.current_name):
             if self.processor is None:
                 raise RuntimeError("Phi-3 processor not initialised")
+            if self.tokenizer is None:
+                raise RuntimeError("Phi-3 tokenizer not initialised")
             proc = self.processor
+            tokenizer = self.tokenizer
+            # Phi-3 Vision expects image placeholder as string in content, not as dict
             messages = [
                 {
                     "role": "user",
-                    "content": [
-                        {"type": "text", "text": prompt},
-                        {"type": "image"},
-                    ],
+                    "content": f"<|image_1|>\n{prompt}",
                 }
             ]
-            prompt_text = proc.apply_chat_template(messages, add_generation_prompt=True)
+            # Use tokenizer for apply_chat_template, not processor
+            prompt_text = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
             inputs = proc(images=image, text=prompt_text, return_tensors="pt").to(
                 self.current_device
             )
             out = self.model.generate(
                 **inputs, max_new_tokens=max_new_tokens, do_sample=False
             )
-            text = proc.batch_decode(out, skip_special_tokens=True)[0]
+            text = tokenizer.batch_decode(out, skip_special_tokens=True)[0]
             return text.strip()
 
         if _is_gemma_vision(self.current_name):

@@ -10,4 +10,6 @@ __all__ = [
     "capture_ego",
     "utils",
     "vlm",
+    "image_generator",
+    "evaluation_backend",
 ]

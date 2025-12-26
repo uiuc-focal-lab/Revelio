@@ -6,8 +6,9 @@ from __future__ import annotations
 import math
 import random
 import secrets
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Protocol, Set, Tuple, Union
 
 # ===========
 # Core types
@@ -42,8 +43,8 @@ class HeadingSpec:
 
 @dataclass
 class RelSpec:
-    anchor: str
-    op: str  # offset_by | offset_along | ahead_of | left_of | right_of | in_region | between
+    anchor: Optional[str]  # None for at_origin
+    op: str  # offset_by | offset_along | ahead_of | left_of | right_of | in_region | between | at_origin | on_surface | in_front_of | behind | near
     frame: FrameRef = "anchor"
     params: Dict[str, Any] = field(default_factory=dict)
 
@@ -489,8 +490,12 @@ class Linter:
                     a = e.pos.params.get("a")
                     b = e.pos.params.get("b")
                     anchors.extend([a, b])
+                elif e.pos.op == "at_origin":
+                    # at_origin doesn't need an anchor
+                    pass
                 else:
-                    anchors.append(e.pos.anchor)
+                    if e.pos.anchor is not None:
+                        anchors.append(e.pos.anchor)
                 for an in anchors:
                     if an and an not in ir.entities and an not in ir.regions:
                         issues.append(
@@ -501,7 +506,7 @@ class Linter:
                                 e.created_by,
                             )
                         )
-                if e.pos.anchor == e.id:
+                if e.pos.anchor and e.pos.anchor == e.id:
                     issues.append(
                         LintIssue(
                             "ERROR", f"Self-anchor for {e.id}", e.id, e.created_by
@@ -555,9 +560,12 @@ class Linter:
                     for an in (e.pos.params.get("a"), e.pos.params.get("b")):
                         if an in ir.entities:
                             graph[e.id].add(an)
+                elif e.pos.op == "at_origin":
+                    # at_origin doesn't create anchor dependency
+                    pass
                 else:
                     an = e.pos.anchor
-                    if an in ir.entities:
+                    if an and an in ir.entities:
                         graph[e.id].add(an)
         indeg = {k: 0 for k in graph}
         for u in graph:
@@ -638,6 +646,64 @@ class Degradation:
 class EmitResult:
     artifact: str
     degradations: List[Degradation]
+
+
+# =====================
+# Emitter Protocol
+# =====================
+
+class Emitter(Protocol):
+    """Protocol for all emitters - defines the interface."""
+    
+    def lower_and_render(self, ir: SceneIR) -> EmitResult:
+        """Convert SceneIR to output artifact."""
+        ...
+
+
+# =====================
+# Scene Initializers
+# =====================
+
+class SceneInitializer(ABC):
+    """Abstract base for initializing base scene entities."""
+    
+    @abstractmethod
+    def initialize_base_ir(self, ir: SceneIR) -> SceneIR:
+        """Add base entities (ego for scenic, table for tabletop)."""
+        pass
+
+
+class ScenicInitializer(SceneInitializer):
+    """Initializes scenic scenes with ego vehicle."""
+    
+    def initialize_base_ir(self, ir: SceneIR) -> SceneIR:
+        if "ego" not in ir.entities:
+            ir.add_entity(
+                Entity(
+                    id="ego",
+                    cls="Car",
+                    blueprint="vehicle.lincoln.mkz_2017",
+                    created_by="base",
+                )
+            )
+        return ir
+
+
+class TabletopInitializer(SceneInitializer):
+    """Initializes tabletop scenes with table entity."""
+    
+    def initialize_base_ir(self, ir: SceneIR) -> SceneIR:
+        if "table" not in ir.entities:
+            ir.add_entity(
+                Entity(
+                    id="table",
+                    cls="table",
+                    tags={"tabletop", "surface"},
+                    attrs={"material": "wood"},
+                    created_by="base",
+                )
+            )
+        return ir
 
 
 class ScenicEmitter:
@@ -1121,7 +1187,8 @@ class PromptEmitter:
 
 
 class HeuristicGeom:
-    """Tiny, non-solving position estimator in ego-local frame: x = forward, y = right."""
+    """Tiny, non-solving position estimator in ego-local frame: x = forward, y = right.
+    Also supports tabletop frame: x = right, y = forward (from viewer perspective)."""
 
     @staticmethod
     def _mid(v: Union[float, Range]) -> float:
@@ -1134,19 +1201,33 @@ class HeuristicGeom:
         if eid in visited:
             return None
         visited.add(eid)
+        # Base entities
         if eid == "ego":
             return (0.0, 0.0)
+        if eid == "table":
+            return (0.5, 0.5)  # Center of table in normalized coordinates
+        
         e = ir.entities.get(eid)
         if not e or not e.pos:
             return None
+        
         # anchor or region
         anchor = e.pos.anchor
+        if anchor is None:
+            # at_origin case
+            if e.pos.op == "at_origin":
+                return (0.5, 0.5)  # Center of table
+            return (0.0, 0.0)
+        
         if anchor in ir.entities:
             ax, ay = cls.get(ir, anchor, visited) or (0.0, 0.0)
         else:
             ax, ay = (0.0, 0.0)  # unknown region; default origin
+        
         op = e.pos.op
         p = e.pos.params
+        
+        # Scenic operators
         if op == "ahead_of":
             d = cls._mid(p.get("distance", 0))
             return (ax + d, ay)
@@ -1164,6 +1245,38 @@ class HeuristicGeom:
             dx = cls._mid(p.get("dx", 0))
             dy = cls._mid(p.get("dy", 0))
             return (ax + dx, ay + dy)
+        
+        # Tabletop operators
+        if op == "at_origin":
+            return (0.5, 0.5)  # Center of table
+        
+        if op == "on_surface":
+            # Random position on table surface (0.2-0.8 range)
+            radius = cls._mid(p.get("radius", Range(0.1, 0.5)))
+            # Use anchor position as center, or default to table center
+            if anchor == "table" or ax == 0.5:
+                center_x, center_y = 0.5, 0.5
+            else:
+                center_x, center_y = ax, ay
+            # Random position within radius
+            angle = random.uniform(0, 2 * math.pi)
+            r = random.uniform(0, radius)
+            return (center_x + r * math.cos(angle), center_y + r * math.sin(angle))
+        
+        if op == "in_front_of":
+            d = cls._mid(p.get("distance", 0))
+            return (ax, ay - d)  # Negative y is "front" (toward viewer)
+        
+        if op == "behind":
+            d = cls._mid(p.get("distance", 0))
+            return (ax, ay + d)  # Positive y is "behind" (away from viewer)
+        
+        if op == "near":
+            d = cls._mid(p.get("distance", 0))
+            # Random position near anchor
+            angle = random.uniform(0, 2 * math.pi)
+            return (ax + d * math.cos(angle), ay + d * math.sin(angle))
+        
         return (ax, ay)
 
 
@@ -1229,6 +1342,8 @@ class QueryEngine:
         self, ir: SceneIR, qtype: str, params: Dict[str, Any], ctx: Dict[str, Any]
     ) -> Any:
         p = self._fill_params(params, ctx)
+        
+        # Entity queries
         if qtype == "find_entity":
             # Supported filters: type, id, blueprint, tag, attrs
             return self._first_entity(
@@ -1239,11 +1354,14 @@ class QueryEngine:
                 tag=p.get("tag"),
                 attrs=p.get("attrs"),
             )
+        
+        # Position queries (scenic)
         if qtype == "is_ahead_of":
             a, b = p["entity_a"], p["entity_b"]
             pa = self._get_pos(ir, a)
             pb = self._get_pos(ir, b)
             return pa is not None and pb is not None and pa[0] > pb[0]
+        
         if qtype == "is_near":
             a, b, maxd = p["entity_a"], p["entity_b"], p["max_distance"]
             pa = self._get_pos(ir, a)
@@ -1253,6 +1371,45 @@ class QueryEngine:
             dx = pa[0] - pb[0]
             dy = pa[1] - pb[1]
             return math.hypot(dx, dy) < maxd
+        
+        # Tabletop-specific queries
+        if qtype == "has_attr_range":
+            entity = ctx.get(p["entity"]) if isinstance(p["entity"], str) else p["entity"]
+            if not isinstance(entity, Entity):
+                return False
+            attr_val = entity.attrs.get(p["attr"])
+            max_val = p.get("max_value")
+            if attr_val is None:
+                return False
+            if isinstance(attr_val, Range):
+                return attr_val.max <= max_val
+            return float(attr_val) <= max_val
+        
+        if qtype == "has_attr_value":
+            entity = ctx.get(p["entity"]) if isinstance(p["entity"], str) else p["entity"]
+            if not isinstance(entity, Entity):
+                return False
+            return entity.attrs.get(p["attr"]) == p.get("value")
+        
+        if qtype == "scene_attr_below":
+            # Check scene-level attribute (e.g., lighting_brightness on table)
+            table = ir.entities.get("table")
+            if not table:
+                return False
+            attr_val = table.attrs.get(p["attr"])
+            max_val = p.get("max_value")
+            if attr_val is None:
+                return False
+            return float(attr_val) < max_val
+        
+        if qtype == "is_in_front_of":
+            a, b = p["entity_a"], p["entity_b"]
+            pa = self._get_pos(ir, a)
+            pb = self._get_pos(ir, b)
+            if pa is None or pb is None:
+                return False
+            return pa[1] < pb[1]  # Lower y is "in front" (toward viewer)
+        
         return False
 
 
@@ -1264,7 +1421,11 @@ class RuleEngine:
     def match(self, ir: SceneIR) -> List[Dict[str, Any]]:
         matches = []
         for r in sorted(self.rules, key=lambda x: x.priority):
-            ctx = {"ego": ir.entities.get("ego")}
+            # Initialize context with base entities (ego for scenic, table for tabletop)
+            ctx = {
+                "ego": ir.entities.get("ego"),
+                "table": ir.entities.get("table"),
+            }
             ok = True
             for pre in r.preconditions:
                 q = pre["query"]
@@ -1327,27 +1488,23 @@ class ComposeResult:
 class CompositionEngine:
     def __init__(
         self,
-        emitter: Union[ScenicEmitter, PromptEmitter],
+        emitter: Emitter,  # Use protocol, not concrete types
         linter: Optional[Linter] = None,
         rule_engine: Optional[RuleEngine] = None,
+        initializer: Optional[SceneInitializer] = None,
     ):
         self.emitter = emitter
         self.linter = linter or Linter()
         self.rule_engine = rule_engine
+        self.initializer = initializer or ScenicInitializer()  # Default to scenic
 
     def apply_concepts(
         self, concepts: List[Concept], base_ir: Optional[SceneIR] = None
     ) -> SceneIR:
         ir = base_ir or SceneIR()
-        if "ego" not in ir.entities:
-            ir.add_entity(
-                Entity(
-                    id="ego",
-                    cls="Car",
-                    blueprint="vehicle.lincoln.mkz_2017",
-                    created_by="base",
-                )
-            )
+        # Use initializer instead of hardcoded ego
+        ir = self.initializer.initialize_base_ir(ir)
+        
         for c in concepts:
             if not c.preconditions(ir):
                 continue
@@ -1385,7 +1542,28 @@ class CompositionEngine:
             mod.apply(ir)
 
         # Phase 2.5: modify entities
-        for eid, attrs, tags_add, blueprint in plan.get("mods", []):
+        for eid_or_token, attrs, tags_add, blueprint in plan.get("mods", []):
+            # Resolve token to entity ID if needed
+            # First check if it's already a valid entity ID
+            if eid_or_token in ir.entities:
+                eid = eid_or_token
+            # Otherwise, try to resolve it as a token from this plan
+            elif eid_or_token in token_to_id:
+                eid = token_to_id[eid_or_token]
+            else:
+                # If not found, it might be an entity ID that should exist (e.g., "table" from initializer)
+                # Ensure the initializer has run to create base entities
+                if self.initializer:
+                    ir = self.initializer.initialize_base_ir(ir)
+                # Now check again if the entity exists
+                if eid_or_token in ir.entities:
+                    eid = eid_or_token
+                else:
+                    # Entity doesn't exist - this is an error
+                    raise ValueError(
+                        f"Entity '{eid_or_token}' not found in IR. "
+                        f"Available entities: {list(ir.entities.keys())}"
+                    )
             mod = ModifyEntity(
                 eid, attrs=attrs, tags_add=tags_add, blueprint=blueprint, prov=cid
             )
