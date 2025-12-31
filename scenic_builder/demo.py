@@ -30,6 +30,8 @@ from scenic_builder.concepts import (
     PolicePedestrianAhead,
     RoadDebrisPatch,
     TownPreset,
+    TrafficLightGreenAtIntersection,
+    TrafficLightRedAtIntersection,
     TrafficSignDetour,
     TrafficSignMergeLeft,
     TrafficSignYield,
@@ -93,111 +95,6 @@ class DemoScenario:
     name: str
     description: str
     concepts: List[Concept]
-
-
-def build_scenarios() -> List[DemoScenario]:
-    scenarios: List[DemoScenario] = []
-    scenarios.append(
-        DemoScenario(
-            name="Work Zone Detour",
-            description=(
-                "Town04 work zone where an emergency vehicle, construction signage, "
-                "and detour markings force the ego to merge early."
-            ),
-            concepts=[
-                TownPreset(next_id("TownPreset/Town04"), "Town04 layout", town="Town04"),
-                WeatherPreset(next_id("WeatherPreset/CloudyNoon"), "Cloudy noon", preset="CloudyNoon"),
-                EmergencyVehicleOnShoulder(
-                    next_id("EmergencyVehicleOnShoulder/near"),
-                    "Shoulder EV",
-                    distance=Range(1, 7),
-                    lateral_offset=Range(3.8, 4.2),
-                ),
-                LaneClosureAhead(next_id("LaneClosureAhead/near"), "Lane closure"),
-                TrafficSignDetour(next_id("TrafficSignDetour/near"), "Detour sign"),
-                FallenCargoAhead(next_id("FallenCargoAhead/workzone"), "Barrier", distance=Range(1, 7)),
-            ],
-        )
-    )
-    scenarios.append(
-        DemoScenario(
-            name="Rainy Merge Conflict",
-            description=(
-                "Town02 dusk rain with merge-left and accident warnings while a bus "
-                "stop and distracted pedestrian crowd the shoulder."
-            ),
-            concepts=[
-                TownPreset(next_id("TownPreset/Town02"), "Town02 layout", town="Town02"),
-                WeatherPreset(next_id("WeatherPreset/MidRainSunset"), "Mid rain sunset", preset="MidRainSunset"),
-                EmergencyVehicleAheadSimple(
-                    next_id("EmergencyVehicleAheadSimple/near"), "EV ahead", distance=Range(1, 7)
-                ),
-                TrafficSignMergeLeft(next_id("TrafficSignMergeLeft/near"), "Merge left"),
-                BusStopAhead(next_id("BusStopAhead/near"), "Bus stop"),
-                PedestrianDistracted(
-                    next_id("PedestrianDistracted/near"), "Distracted pedestrian", distance=Range(1, 7)
-                ),
-            ],
-        )
-    )
-    scenarios.append(
-        DemoScenario(
-            name="Yield with Vulnerable Users",
-            description=(
-                "Town05 clear day where the ego ambulance approaches a yield sign while "
-                "child and police pedestrians stand near the lane."
-            ),
-            concepts=[
-                TownPreset(next_id("TownPreset/Town05"), "Town05 layout", town="Town05"),
-                WeatherPreset(next_id("WeatherPreset/ClearNoon"), "Clear noon", preset="ClearNoon"),
-                EgoIsAmbulance(next_id("EgoIsAmbulance/base"), "Ego ambulance"),
-                TrafficSignYield(next_id("TrafficSignYield/near"), "Yield sign"),
-                ChildPedestrianAhead(
-                    next_id("ChildPedestrianAhead/near"), "Child pedestrian", distance=Range(1, 7)
-                ),
-                PolicePedestrianAhead(
-                    next_id("PolicePedestrianAhead/near"), "Police presence", distance=Range(1, 7)
-                ),
-            ],
-        )
-    )
-    scenarios.append(
-        DemoScenario(
-            name="Cyclist in Work Zone",
-            description=(
-                "Town03 wet sunset with chain barriers, debris, and a cyclist forcing cautious merging."
-            ),
-            concepts=[
-                TownPreset(next_id("TownPreset/Town03"), "Town03 layout", town="Town03"),
-                WeatherPreset(next_id("WeatherPreset/WetCloudySunset"), "Wet sunset", preset="WetCloudySunset"),
-                LaneClosureAhead(next_id("LaneClosureAhead/near"), "Lane closure"),
-                ChainBarrierSegment(next_id("ChainBarrierSegment/near"), "Chain barrier"),
-                CyclistAhead(next_id("CyclistAhead/near"), "Cyclist ahead", distance=Range(1, 7)),
-                RoadDebrisPatch(next_id("RoadDebrisPatch/near"), "Road debris", distance=Range(1, 7)),
-            ],
-        )
-    )
-    scenarios.append(
-        DemoScenario(
-            name="Accessibility Awareness",
-            description=(
-                "Town05 overcast morning featuring a wheelchair user near roadside clutter "
-                "that requires the ego to slow and provide room."
-            ),
-            concepts=[
-                TownPreset(next_id("TownPreset/Town05"), "Town05 layout", town="Town05"),
-                WeatherTime(next_id("WeatherTime/OvercastDay"), "Overcast day", weather="overcast", time_of_day="day"),
-                WheelchairPedestrianAhead(
-                    next_id("WheelchairPedestrianAhead/near"), "Wheelchair pedestrian", distance=Range(1, 7)
-                ),
-                GarbageBinCluster(next_id("GarbageBinCluster/near"), "Garbage bin"),
-                PedestrianRightOfEgo(
-                    next_id("PedestrianRightOfEgo/near"), "Pedestrian right", distance=Range(3.0, 3.8)
-                ),
-            ],
-        )
-    )
-    return scenarios
 
 
 def build_catalog() -> List[ConceptTemplate]:
@@ -317,6 +214,24 @@ def build_catalog() -> List[ConceptTemplate]:
                 lambda cid: TrafficSignYield(cid, "Yield sign"),
             ),
             make_template(
+                "TrafficLightRedAtIntersection/base",
+                lambda cid: TrafficLightRedAtIntersection(
+                    cid,
+                    "Red light at intersection",
+                    min_distance=10,
+                    max_distance=15,
+                ),
+            ),
+            make_template(
+                "TrafficLightGreenAtIntersection/base",
+                lambda cid: TrafficLightGreenAtIntersection(
+                    cid,
+                    "Green light at intersection",
+                    min_distance=10,
+                    max_distance=15,
+                ),
+            ),
+            make_template(
                 "CyclistAhead/near",
                 lambda cid: CyclistAhead(
                     cid, "Cyclist ahead", distance=Range(1, 7)
@@ -418,42 +333,6 @@ def build_catalog() -> List[ConceptTemplate]:
     )
 
     return catalog
-def _emit_scene(
-    engine: CompositionEngine,
-    prompt_engine: CompositionEngine,
-    scenario: DemoScenario,
-):
-    ir = engine.apply_concepts(scenario.concepts, base_ir=SceneIR())
-    scenic_view = engine.emit(ir)
-    prompt_view = prompt_engine.emit(ir)
-    return ir, scenic_view, prompt_view
-
-
-def _print_scene(scenario: DemoScenario, scenic_view, prompt_view) -> None:
-    print("\n" + "=" * 72)
-    print(scenario.name.upper())
-    print("=" * 72)
-    print(scenario.description)
-
-    if scenic_view.lint:
-        print("\n[LINT]")
-        for item in scenic_view.lint:
-            print(f"- {item.level}: {item.msg} [{item.obj}]")
-    else:
-        print("\n[LINT] none")
-
-    if scenic_view.rules_matched:
-        print("\n[RULE MATCHES]")
-        for match in scenic_view.rules_matched:
-            print(f"- {match['rule']}: {match['question']}")
-    else:
-        print("\n[RULE MATCHES] none")
-
-    print("\n[SCENIC]")
-    print(scenic_view.artifact)
-
-    print("\n[PROMPT]")
-    print(prompt_view.artifact)
 
 
 def _evaluate_scene(
@@ -553,6 +432,10 @@ def run_demo(
     # Get concept catalog from mode config
     concept_catalog = mode_config.concept_catalog_factory()
     
+    # scenarios = build_scenarios()
+    if not run_beam:
+        raise NotImplementedError("Handcrafted scenario demo not implemented yet.")
+
     if run_beam:
         run_beam_demo(
             eval_config,

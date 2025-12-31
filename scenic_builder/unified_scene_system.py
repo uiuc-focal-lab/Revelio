@@ -784,6 +784,28 @@ class ScenicEmitter:
 
         lines.append("model scenic.simulators.carla.model")
         lines.append("")
+        ego = ir.entities.get("ego")
+        intersection_spawn = bool(ego.attrs.get("intersection_spawn")) if ego else False
+        intersection_behavior = ego.attrs.get("traffic_light_behavior") if ego else None
+        intersection_min = ego.attrs.get("traffic_light_min_dist") if ego else None
+        intersection_max = ego.attrs.get("traffic_light_max_dist") if ego else None
+        behavior_defs: Set[str] = set()
+        if intersection_behavior:
+            behavior_defs.add(intersection_behavior)
+
+        if intersection_spawn:
+            lines.append("inter = Uniform(*network.intersections)")
+            lines.append("startLane = Uniform(*inter.incomingLanes)")
+            lines.append("spot = new OrientedPoint in startLane.centerline")
+            lines.append("")
+
+        if behavior_defs:
+            for name in sorted(behavior_defs):
+                color = "red" if "Red" in name else "green"
+                lines.append(f"behavior {name}():")
+                lines.append(f"    take SetTrafficLightAction(\"{color}\")")
+            lines.append("")
+
         # Regions (as comments for now)
         for r in ir.regions.values():
             lines.append(
@@ -794,9 +816,10 @@ class ScenicEmitter:
 
         # Emit entities (ego first)
         order = sorted(ir.entities.keys(), key=lambda k: (k != "ego", k))
+        extra_requirements: List[str] = []
         for eid in order:
             e = ir.entities[eid]
-            if e.cls in {"WeatherConfig", "TownConfig"}:
+            if e.cls in {"WeatherConfig", "TownConfig", "TrafficLightControl"}:
                 continue
             ctor = f"new {self._map_class(e.cls)}"
             attr_parts: List[str] = []
@@ -805,8 +828,22 @@ class ScenicEmitter:
 
             attrs = dict(e.attrs)
             spawn_location = attrs.pop("spawn_location", None)
+            use_spot = False
+            behavior_name: Optional[str] = None
+            if eid == "ego":
+                if attrs.pop("intersection_spawn", None):
+                    use_spot = True
+                behavior_name = attrs.pop("traffic_light_behavior", None)
+                attrs.pop("traffic_light_min_dist", None)
+                attrs.pop("traffic_light_max_dist", None)
+                attrs.pop("traffic_light_state", None)
+
+            if behavior_name:
+                attr_parts.append(f"behavior {behavior_name}")
 
             for k, v in attrs.items():
+                if v is None:
+                    continue
                 attr_parts.append(f"{k} {self._format_attr_value(v)}")
 
             if spawn_location and "regionContainedIn" not in attrs:
@@ -817,6 +854,9 @@ class ScenicEmitter:
                 else:
                     attr_parts.append(f"# spawn_location={spawn_location}")
 
+            if use_spot:
+                ctor = f"{ctor} at spot"
+
             if attr_parts:
                 head = attr_parts[0]
                 tail = []
@@ -825,10 +865,19 @@ class ScenicEmitter:
                         tail.append(part)
                     else:
                         tail.append(f"with {part}")
-                ctor += " with " + ", ".join([head] + tail)
+                if use_spot:
+                    head_text = (
+                        head
+                        if head.startswith("with ") or head.startswith("#")
+                        else f"with {head}"
+                    )
+                    ctor += ", " + ", ".join([head_text] + tail)
+                else:
+                    ctor += " with " + ", ".join([head] + tail)
             provenance = e.created_by or ""
             mods = f"; mods:{','.join(e.modified_by)}" if e.modified_by else ""
-            if e.pos or e.heading:
+            skip_specs = use_spot and eid == "ego"
+            if (e.pos or e.heading) and not skip_specs:
                 lines.append(f"{eid} = {ctor},  # concept: {provenance}{mods}")
                 specs = []
                 if e.pos:
@@ -854,6 +903,19 @@ class ScenicEmitter:
                 lines.append(f"require {s}  # concept: {c.added_by}")
             else:
                 lines.append(f"# soft: {s}  # concept: {c.added_by}")
+
+        if intersection_spawn:
+            if intersection_min is not None:
+                extra_requirements.append(
+                    f"require (distance from ego to inter) > {intersection_min}"
+                )
+            if intersection_max is not None:
+                extra_requirements.append(
+                    f"require (distance from ego to inter) < {intersection_max}"
+                )
+
+        if extra_requirements:
+            lines.extend(extra_requirements)
         return EmitResult("\n".join(lines), dgs)
 
     # UPDATED: include traffic signal & obstruction pseudo-classes
