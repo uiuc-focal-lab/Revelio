@@ -266,6 +266,7 @@ Concepts ──► Modifiers ──► Scene IR ──► Linter ──► (opti
     `roadDirection` is unavailable).
   * Reads `TownConfig` entities (spawned by `TownPreset`) to update `param map` / `carla_map` headers (fallbacks to Town05 when absent).
   * Converts `WeatherConfig` attributes (`preset`, `weather`, `time_of_day`) into `param weather = ...` headers with `ego` attributes as a legacy fallback.
+  * Interprets `traffic-light` concepts by sampling intersections (`inter`, `startLane`, `spot`), forcing Scenic behaviors (`ForceRedLight` / `ForceGreenLight`), and emitting the required distance constraints stored on the `ego` entity.
   * Interprets entity `spawn_location` hints (e.g., lane vs sidewalk) to assign appropriate `regionContainedIn` targets when emitting pedestrians.
   * Injects provenance comments so we can map Scenic lines back to concepts.
 * **PromptEmitter**
@@ -312,6 +313,7 @@ Because emitters are just different projections of the Scene IR, adding a new ba
 * Weather: use `WeatherPreset` / `WeatherTime` so a `WeatherConfig` entity is available; `ego` attrs remain fallback-only.
 * Counts: inherit `CountBoundMixin` and call `has_capacity(..., param="max_instances")` (or concept-specific `max_*`) so limits are optional and data-driven.
 * Spawn placement: set `spawn_location` (e.g., `lane`, `sidewalk`) on entities so emitters and rules can distinguish on-road vs off-road vulnerable users; helper concepts like `PedestrianAheadOffRoad` wrap this.
+* Traffic lights: `TrafficLightRedAtIntersection` / `TrafficLightGreenAtIntersection` reposition the ego on an intersection approach, annotate the desired signal state, and let the Scenic emitter synthesize the `Uniform(*network.intersections)` scaffolding plus `ForceRedLight/ForceGreenLight` behaviors.
 * Distance bands: near variants stick to `Range(1, 7)` while far variants use `Range(20, 30)` unless a scenario demands otherwise.
 * Leverage `slot` strings for mutual exclusion.
 * Always set provenance ids when instantiating concepts.
