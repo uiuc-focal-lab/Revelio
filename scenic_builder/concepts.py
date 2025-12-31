@@ -309,6 +309,72 @@ class TrafficSignalGreen(CountBoundMixin, BlueprintChoiceMixin, Concept):
         return b.finalize()
 
 
+class TrafficLightAtIntersectionBase(Concept):
+    slot = "intersection/traffic_light"
+    STATE = "red"
+    BEHAVIOR = "ForceRedLight"
+
+    def preconditions(self, ir) -> bool:
+        ego = ir.entities.get("ego")
+        if not ego:
+            return False
+        for ent in ir.entities.values():
+            if ent.cls == "TrafficLightControl":
+                return False
+        return True
+
+    def _apply(self, b: IRBuilder, control_id: Optional[str] = None) -> Dict[str, Any]:
+        min_dist = float(self.params.get("min_distance", 10))
+        max_dist = float(self.params.get("max_distance", 15))
+        ego_attrs = {
+            "intersection_spawn": True,
+            "traffic_light_state": self.STATE,
+            "traffic_light_min_dist": min_dist,
+            "traffic_light_max_dist": max_dist,
+            "traffic_light_behavior": self.BEHAVIOR,
+        }
+        b.modify_entity("ego", attrs=ego_attrs)
+        if control_id:
+            b.modify_entity(control_id, attrs={"state": self.STATE})
+        else:
+            token = self.params.get("control_token", "traffic_light_control")
+            b.new_entity(
+                "TrafficLightControl",
+                token=token,
+                attrs={"state": self.STATE},
+                tags={"traffic_light_control"},
+            )
+        return b.finalize()
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        return self._apply(b)
+
+    def plan_modify(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        return self._apply(b, control_id=eid)
+
+    def plan_remove(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
+        attrs = {
+            "intersection_spawn": None,
+            "traffic_light_state": None,
+            "traffic_light_min_dist": None,
+            "traffic_light_max_dist": None,
+            "traffic_light_behavior": None,
+        }
+        b.modify_entity("ego", attrs=attrs)
+        b.remove_entity(eid)
+        return b.finalize()
+
+
+class TrafficLightRedAtIntersection(TrafficLightAtIntersectionBase):
+    STATE = "red"
+    BEHAVIOR = "ForceRedLight"
+
+
+class TrafficLightGreenAtIntersection(TrafficLightAtIntersectionBase):
+    STATE = "green"
+    BEHAVIOR = "ForceGreenLight"
+
+
 
 class ObstructionAheadSimple(Concept):
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:

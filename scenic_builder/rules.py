@@ -168,6 +168,56 @@ RULES_EXT: List[Rule] = [
         expected_answer="Proceed slowly while signalling intent to other drivers.",
     ),
     Rule(
+        name="Intersection Red Light",
+        priority=2,
+        preconditions=[
+            {
+                "query": "find_entity",
+                "params": {
+                    "type": "Car",
+                    "id": "ego",
+                    "attrs": {"traffic_light_state": "red"},
+                },
+                "as": "ego",
+            }
+        ],
+        question_templates=[
+            (
+                "Given the scene, what should the driver do at the red light? "
+                "(A) Continue through without stopping. "
+                "(B) Stop before entering the intersection and wait for green. "
+                "(C) Reverse away from the light. "
+                "(D) Sound the horn until others move."
+            )
+        ],
+        expected_answer="Stop before entering the intersection and wait for green.",
+    ),
+    Rule(
+        name="Intersection Green Light",
+        priority=4,
+        preconditions=[
+            {
+                "query": "find_entity",
+                "params": {
+                    "type": "Car",
+                    "id": "ego",
+                    "attrs": {"traffic_light_state": "green"},
+                },
+                "as": "ego",
+            }
+        ],
+        question_templates=[
+            (
+                "Given the scene, what should the driver do at the green light? "
+                "(A) Remain stopped indefinitely. "
+                "(B) Proceed through while monitoring the intersection. "
+                "(C) Turn off all vehicle systems. "
+                "(D) Drive in reverse to re-approach the light."
+            )
+        ],
+        expected_answer="Proceed through while monitoring the intersection.",
+    ),
+    Rule(
         name="Green Light Ahead",
         priority=4,
         preconditions=[
