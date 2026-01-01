@@ -1,3 +1,12 @@
+"""
+Driving scenario concepts for CARLA simulation.
+
+This module defines composable Concept classes that modify a SceneIR to create
+various driving scenarios. Concepts include weather conditions, pedestrians,
+vehicles, traffic signs, and other scene elements. Each concept can check
+preconditions, apply modifications to the IR, and provide prompt snippets.
+"""
+
 from __future__ import annotations
 
 import random
@@ -39,23 +48,32 @@ class SpawnLocationMixin:
         return attrs
 
 
-class WeatherPreset(Concept):
-    """Set CARLA builtin weather preset directly (e.g., 'ClearNoon', ...)."""
+class ConfigEntityMixin:
+    """Mixin for concepts that manage a singleton config entity (e.g., WeatherConfig, TownConfig)."""
 
-    slot = "weather/preset"
-
-    def preconditions(self, ir) -> bool:
-        return True
+    config_entity_cls: str = "Config"  # Override in subclass
 
     def _find_config(self, ir) -> Optional[str]:
+        """Find the config entity ID if it exists."""
         for eid, ent in ir.entities.items():
-            if ent.cls == "WeatherConfig":
+            if ent.cls == self.config_entity_cls:
                 return eid
         return None
 
     def find_targets(self, ir) -> List[str]:
+        """Return the config entity as a modifiable target."""
         eid = self._find_config(ir)
         return [eid] if eid else []
+
+
+class WeatherPreset(ConfigEntityMixin, Concept):
+    """Set CARLA builtin weather preset directly (e.g., 'ClearNoon', ...)."""
+
+    slot = "weather/preset"
+    config_entity_cls = "WeatherConfig"
+
+    def preconditions(self, ir) -> bool:
+        return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         preset: str = self.params.get("preset", "ClearNoon")
@@ -81,23 +99,14 @@ class WeatherPreset(Concept):
         return b.finalize()
 
 
-class WeatherTime(Concept):
+class WeatherTime(ConfigEntityMixin, Concept):
     """Set logical weather + time_of_day used by ScenicEmitter's weather mapping."""
 
     slot = "weather/time"
+    config_entity_cls = "WeatherConfig"
 
     def preconditions(self, ir) -> bool:
         return True
-
-    def _find_config(self, ir) -> Optional[str]:
-        for eid, ent in ir.entities.items():
-            if ent.cls == "WeatherConfig":
-                return eid
-        return None
-
-    def find_targets(self, ir) -> List[str]:
-        eid = self._find_config(ir)
-        return [eid] if eid else []
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         weather: str = self.params.get("weather", "clear")
@@ -152,6 +161,9 @@ class ConeAhead(BlueprintChoiceMixin, CountBoundMixin, Concept):
     # No slot so multiple instances can be added; preconditions gate the max count
     MAX_CONES = 3
 
+    pos = ["Traffic cone ahead."]
+    neg = ["No traffic cone ahead."]
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="cone", param="max_cones", default=self.MAX_CONES)
 
@@ -178,7 +190,7 @@ class _PedestrianAheadBase(SpawnLocationMixin, Concept):
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         d: Range = self.params.get("distance", Range(1.0, 7.0))
-        ped = b.new_entity("Pedestrian", token="ped", attrs=self._spawn_attrs())
+        ped = b.new_entity("Pedestrian", token="ped_ahead", attrs=self._spawn_attrs())
         b.set_rel(
             ped,
             RelSpec(anchor="ego", op="ahead_of", params={"distance": d}),
@@ -190,9 +202,12 @@ class _PedestrianAheadBase(SpawnLocationMixin, Concept):
 class PedestrianRightOfEgo(SpawnLocationMixin, Concept):
     default_spawn_location = "sidewalk"
 
+    pos = ["Pedestrian to the right."]
+    neg = ["No pedestrian to the right."]
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         d: Range = self.params.get("distance", Range(2.0, 3.5))
-        ped = b.new_entity("Pedestrian", token="pedR", attrs=self._spawn_attrs())
+        ped = b.new_entity("Pedestrian", token="ped_right", attrs=self._spawn_attrs())
         b.set_rel(
             ped,
             RelSpec(anchor="ego", op="right_of", params={"distance": d}),
@@ -202,6 +217,9 @@ class PedestrianRightOfEgo(SpawnLocationMixin, Concept):
 
 
 class EmergencyVehicleAheadSimple(Concept):
+    pos = ["Emergency vehicle ahead."]
+    neg = ["No emergency vehicle ahead."]
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         dist: Range = self.params.get("distance", Range(1, 7))
         ev = b.new_entity(
@@ -223,6 +241,9 @@ class EmergencyVehicleOnShoulder(Concept):
     """Place an emergency vehicle with lights on the right shoulder."""
 
     slot = "roadside/emergency_vehicle"
+
+    pos = ["Emergency vehicle on shoulder."]
+    neg = ["No emergency vehicle on shoulder."]
 
     def preconditions(self, ir) -> bool:
         for entity in ir.entities.values():
@@ -314,6 +335,10 @@ class TrafficLightAtIntersectionBase(Concept):
     STATE = "red"
     BEHAVIOR = "ForceRedLight"
 
+    # Base class - subclasses override with color-specific statements
+    pos = ["Traffic light ahead."]
+    neg = ["No traffic light ahead."]
+
     def preconditions(self, ir) -> bool:
         ego = ir.entities.get("ego")
         if not ego:
@@ -369,14 +394,23 @@ class TrafficLightRedAtIntersection(TrafficLightAtIntersectionBase):
     STATE = "red"
     BEHAVIOR = "ForceRedLight"
 
+    pos = ["Red traffic light in front."]
+    neg = ["Green traffic light in front."]
+
 
 class TrafficLightGreenAtIntersection(TrafficLightAtIntersectionBase):
     STATE = "green"
     BEHAVIOR = "ForceGreenLight"
 
+    pos = ["Green traffic light in front."]
+    neg = ["Red traffic light in front."]
+
 
 
 class ObstructionAheadSimple(Concept):
+    pos = ["Obstruction on road ahead."]
+    neg = ["No obstruction on road ahead."]
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         dist: Range = self.params.get("distance", Range(1, 7))
         box = b.new_entity(
@@ -393,6 +427,9 @@ class FallenCargoAhead(Concept):
     """Place a pallet-style debris item directly ahead of the ego."""
 
     slot = "hazard/debris"
+
+    pos = ["Debris on road ahead."]
+    neg = ["No debris on road ahead."]
 
     def preconditions(self, ir) -> bool:
         for entity in ir.entities.values():
@@ -467,23 +504,14 @@ class RemoveEntities(Concept):
         return b.finalize()
 
 
-class TownPreset(Concept):
+class TownPreset(ConfigEntityMixin, Concept):
     """Override the CARLA town used for Scenic emission (one per scene)."""
 
     slot = "map/town"
+    config_entity_cls = "TownConfig"
 
     def preconditions(self, ir) -> bool:
         return True
-
-    def _find_config(self, ir) -> Optional[str]:
-        for eid, ent in ir.entities.items():
-            if ent.cls == "TownConfig":
-                return eid
-        return None
-
-    def find_targets(self, ir) -> List[str]:
-        eid = self._find_config(ir)
-        return [eid] if eid else []
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         town = self.params.get("town", "Town05")
@@ -520,6 +548,9 @@ class LaneClosureAhead(Concept):
     """Place cones and a barrier indicating a lane closure."""
 
     slot = "roadwork/lane_closure"
+
+    pos = ["Lane closure ahead."]
+    neg = ["No lane closure ahead."]
 
     def preconditions(self, ir) -> bool:
         return not any("lane_closure" in ent.tags for ent in ir.entities.values())
@@ -559,6 +590,9 @@ class LaneClosureAhead(Concept):
 class TrafficSignYield(CountBoundMixin, Concept):
     slot = "signage/yield"
 
+    pos = ["Yield sign ahead."]
+    neg = ["No yield sign ahead."]
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="sign_yield", param="max_signs")
 
@@ -580,6 +614,9 @@ class TrafficSignYield(CountBoundMixin, Concept):
 class TrafficSignMergeLeft(CountBoundMixin, Concept):
     slot = "signage/merge_left"
 
+    pos = ["Merge left sign ahead."]
+    neg = ["No merge left sign ahead."]
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="sign_merge_left", param="max_signs")
 
@@ -600,6 +637,9 @@ class TrafficSignMergeLeft(CountBoundMixin, Concept):
 
 class TrafficSignDetour(CountBoundMixin, Concept):
     slot = "signage/detour"
+
+    pos = ["Detour sign ahead."]
+    neg = ["No detour sign ahead."]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="sign_detour", param="max_signs")
@@ -677,6 +717,9 @@ class TrafficSignDetour(CountBoundMixin, Concept):
 class ChainBarrierSegment(CountBoundMixin, Concept):
     slot = "roadside/chain_barrier"
 
+    pos = ["Chain barrier ahead."]
+    neg = ["No chain barrier ahead."]
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="chain_barrier", param="max_segments")
 
@@ -697,6 +740,9 @@ class ChainBarrierSegment(CountBoundMixin, Concept):
 
 class BusStopAhead(CountBoundMixin, Concept):
     slot = "roadside/bus_stop"
+
+    pos = ["Bus stop ahead."]
+    neg = ["No bus stop ahead."]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="bus_stop", param="max_bus_stops")
@@ -719,6 +765,9 @@ class BusStopAhead(CountBoundMixin, Concept):
 class GarbageBinCluster(CountBoundMixin, Concept):
     slot = "roadside/garbage_bin"
 
+    pos = ["Garbage bin ahead."]
+    neg = ["No garbage bin ahead."]
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="garbage_bin", param="max_bins")
 
@@ -740,6 +789,9 @@ class GarbageBinCluster(CountBoundMixin, Concept):
 class RoadDebrisPatch(CountBoundMixin, Concept):
     slot = "roadway/debris_patch"
 
+    pos = ["Road debris ahead."]
+    neg = ["No road debris ahead."]
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="debris_patch", param="max_patches")
 
@@ -760,6 +812,9 @@ class RoadDebrisPatch(CountBoundMixin, Concept):
 
 class CyclistAhead(CountBoundMixin, Concept):
     slot = "entities/cyclist"
+
+    pos = ["Cyclist ahead."]
+    neg = ["No cyclist ahead."]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="cyclist", param="max_cyclists")
@@ -783,15 +838,24 @@ class CyclistAhead(CountBoundMixin, Concept):
 class PedestrianAheadOnRoad(_PedestrianAheadBase):
     default_spawn_location = "lane"
 
+    pos = ["Pedestrian on road ahead."]
+    neg = ["No pedestrian on road ahead."]
+
 
 class PedestrianAheadOffRoad(_PedestrianAheadBase):
     default_spawn_location = "sidewalk"
+
+    pos = ["Pedestrian off road ahead."]
+    neg = ["No pedestrian off road ahead."]
 
 
 class PedestrianDistracted(SpawnLocationMixin, CountBoundMixin, Concept):
     slot = "entities/ped_distracted"
 
     default_spawn_location = "lane"
+
+    pos = ["Distracted pedestrian ahead."]
+    neg = ["No distracted pedestrian ahead."]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="ped_distracted", param="max_pedestrians")
@@ -816,6 +880,9 @@ class PolicePedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
     slot = "entities/police_pedestrian"
 
     default_spawn_location = "lane"
+
+    pos = ["Police officer ahead."]
+    neg = ["No police officer ahead."]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="police", param="max_police")
@@ -842,16 +909,25 @@ class ChildPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
 
     default_spawn_location = "lane"
 
+    pos = ["Child pedestrian ahead."]
+    neg = ["No child pedestrian ahead."]
+
+    def __init__(self, id: str, name: str = "", **params):
+        super().__init__(id=id, name=name, **params)
+        # Sample blueprint once at construction time for deterministic rebuilds
+        if "blueprint" not in self.params:
+            blueprints = self.params.get("blueprints", CHILD_PEDESTRIAN_BLUEPRINTS)
+            self.params["blueprint"] = random.choice(blueprints)
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="child_pedestrian", param="max_children")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         dist: Range = self.params.get("distance", Range(1, 7))
-        blueprints = self.params.get("blueprints", CHILD_PEDESTRIAN_BLUEPRINTS)
-        blueprint = random.choice(blueprints)
+        blueprint = self.params["blueprint"]  # Already sampled in __init__
         ped = b.new_entity(
             "Pedestrian",
-            token="child_ped",
+            token="ped_child",
             blueprint=blueprint,
             tags={"pedestrian", "ped_child", "child_pedestrian"},
             attrs=self._spawn_attrs(),
@@ -869,6 +945,9 @@ class WheelchairPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
 
     default_spawn_location = "lane"
 
+    pos = ["Wheelchair user ahead."]
+    neg = ["No wheelchair user ahead."]
+
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="ped_wheelchair", param="max_wheelchair")
 
@@ -876,7 +955,7 @@ class WheelchairPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
         dist: Range = self.params.get("distance", Range(4, 7))
         ped = b.new_entity(
             "Pedestrian",
-            token="wheelchair_ped",
+            token="ped_wheelchair",
             blueprint=self.params.get(
                 "blueprint", WHEELCHAIR_PEDESTRIAN_BLUEPRINT
             ),

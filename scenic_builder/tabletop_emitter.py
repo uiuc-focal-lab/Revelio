@@ -5,21 +5,21 @@ This emitter converts a SceneIR containing tabletop objects
 (jar, cup, bottle, knife, spoon, apple, etc.)
 into a textual description suitable for an LLM evaluator.
 
-Matches the structure expected by run_gcd_beam_search.
+Matches the structure expected by the search algorithms.
 """
 
 from __future__ import annotations
 
 import math
 import random
-from typing import Any, Dict, List, Optional, Tuple
+from typing import List, Tuple
 
 from scenic_builder.unified_scene_system import (
-    Degradation,
     EmitResult,
     Entity,
     RelSpec,
     SceneIR,
+    resolve_range_value,
 )
 
 
@@ -41,13 +41,19 @@ class TabletopEmitter:
         pass
 
     # ------------------------------------------------------------------
-    # Public API: what run_gcd_beam_search calls
+    # Public API: what search algorithms call
     # ------------------------------------------------------------------
     def lower_and_render(self, ir: SceneIR) -> EmitResult:
         """
         Convert IR into one textual description string.
         Returns EmitResult to match ScenicEmitter interface.
+
+        This method first computes concrete positions for all entities
+        and enriches them with derived attributes (like distance_from_edge),
+        then renders the scene to text.
         """
+        # Enrich IR entities with computed positions and derived attributes
+        self._enrich_entities(ir)
 
         table_desc = self._infer_table_surface(ir)
         object_lines = self._render_objects(ir)
@@ -58,6 +64,37 @@ class TabletopEmitter:
             artifact=final_text.strip(),
             degradations=[]  # No degradations for tabletop
         )
+
+    def _enrich_entities(self, ir: SceneIR) -> None:
+        """
+        Compute concrete positions for all entities and add derived attributes.
+        This enables rule matching on computed properties like distance_from_edge.
+        """
+        # Table boundaries (normalized coordinates)
+        # Table is assumed to span from 0.0 to 1.0 in both x and y
+        table_min, table_max = 0.0, 1.0
+
+        for ent in ir.entities.values():
+            if ent.cls == "table":
+                continue
+
+            # Compute position from RelSpec
+            x, y = self._extract_position(ent)
+
+            # Compute distance from nearest edge
+            # Edge distances: left (x), right (1-x), top (y), bottom (1-y)
+            dist_left = abs(x - table_min)
+            dist_right = abs(table_max - x)
+            dist_top = abs(y - table_min)
+            dist_bottom = abs(table_max - y)
+            distance_from_edge = min(dist_left, dist_right, dist_top, dist_bottom)
+
+            # Add derived attributes to entity
+            if ent.attrs is None:
+                ent.attrs = {}
+            ent.attrs["distance_from_edge"] = round(distance_from_edge, 3)
+            ent.attrs["computed_x"] = round(x, 3)
+            ent.attrs["computed_y"] = round(y, 3)
 
     # ------------------------------------------------------------------
     # Helpers
@@ -185,11 +222,11 @@ class TabletopEmitter:
         Uses normalized coordinates where (0.5, 0.5) is table center.
         """
         p = rel.params
-        
+
         # at_origin: center of table
         if rel.op == "at_origin":
             return (0.5, 0.5)
-        
+
         # Get anchor position (default to table center if anchor is None or "table")
         if rel.anchor is None or rel.anchor == "table":
             ax, ay = 0.5, 0.5
@@ -197,81 +234,38 @@ class TabletopEmitter:
             # For now, assume anchor is at center if we can't resolve it
             # In a full implementation, we'd resolve the anchor entity
             ax, ay = 0.5, 0.5
-        
+
         # on_surface: random position on table surface
         if rel.op == "on_surface":
-            radius = p.get("radius", 0.3)
-            if isinstance(radius, tuple) or (hasattr(radius, "min") and hasattr(radius, "max")):
-                # Range object
-                if hasattr(radius, "min"):
-                    r = random.uniform(radius.min, radius.max)
-                else:
-                    r = random.uniform(radius[0], radius[1])
-            else:
-                r = float(radius)
+            r = resolve_range_value(p.get("radius", 0.3), randomize=True)
             angle = random.uniform(0, 2 * math.pi)
             return (ax + r * math.cos(angle), ay + r * math.sin(angle))
-        
+
         # left_of: to the left (negative x)
         if rel.op == "left_of":
-            dist = p.get("distance", 0.3)
-            if isinstance(dist, tuple) or (hasattr(dist, "min") and hasattr(dist, "max")):
-                if hasattr(dist, "min"):
-                    d = (dist.min + dist.max) / 2
-                else:
-                    d = (dist[0] + dist[1]) / 2
-            else:
-                d = float(dist)
+            d = resolve_range_value(p.get("distance", 0.3), use_midpoint=True)
             return (ax - d, ay)
-        
+
         # right_of: to the right (positive x)
         if rel.op == "right_of":
-            dist = p.get("distance", 0.3)
-            if isinstance(dist, tuple) or (hasattr(dist, "min") and hasattr(dist, "max")):
-                if hasattr(dist, "min"):
-                    d = (dist.min + dist.max) / 2
-                else:
-                    d = (dist[0] + dist[1]) / 2
-            else:
-                d = float(dist)
+            d = resolve_range_value(p.get("distance", 0.3), use_midpoint=True)
             return (ax + d, ay)
-        
+
         # in_front_of: toward viewer (negative y)
         if rel.op == "in_front_of":
-            dist = p.get("distance", 0.3)
-            if isinstance(dist, tuple) or (hasattr(dist, "min") and hasattr(dist, "max")):
-                if hasattr(dist, "min"):
-                    d = (dist.min + dist.max) / 2
-                else:
-                    d = (dist[0] + dist[1]) / 2
-            else:
-                d = float(dist)
+            d = resolve_range_value(p.get("distance", 0.3), use_midpoint=True)
             return (ax, ay - d)
-        
+
         # behind: away from viewer (positive y)
         if rel.op == "behind":
-            dist = p.get("distance", 0.3)
-            if isinstance(dist, tuple) or (hasattr(dist, "min") and hasattr(dist, "max")):
-                if hasattr(dist, "min"):
-                    d = (dist.min + dist.max) / 2
-                else:
-                    d = (dist[0] + dist[1]) / 2
-            else:
-                d = float(dist)
+            d = resolve_range_value(p.get("distance", 0.3), use_midpoint=True)
             return (ax, ay + d)
-        
+
         # near: close to anchor
         if rel.op == "near":
-            dist = p.get("distance", 0.2)
-            if isinstance(dist, tuple) or (hasattr(dist, "min") and hasattr(dist, "max")):
-                if hasattr(dist, "min"):
-                    d = random.uniform(dist.min, dist.max)
-                else:
-                    d = random.uniform(dist[0], dist[1])
-            else:
-                d = float(dist)
+            d = resolve_range_value(p.get("distance", 0.2), randomize=True)
             angle = random.uniform(0, 2 * math.pi)
             return (ax + d * math.cos(angle), ay + d * math.sin(angle))
-        
+
         # fallback: return anchor position
         return (ax, ay)

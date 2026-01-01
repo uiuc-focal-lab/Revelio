@@ -1,3 +1,12 @@
+"""
+Tabletop scene concepts for image generation mode.
+
+This module defines Concept classes for composing tabletop scenes with
+common household objects (cups, jars, bottles, fruits, utensils). These
+concepts work with the TabletopEmitter to generate textual descriptions
+that can be used for image generation and spatial reasoning evaluation.
+"""
+
 from __future__ import annotations
 
 from typing import Dict, Any, List
@@ -10,15 +19,11 @@ from scenic_builder.unified_scene_system import (
 )
 
 
-# Concepts
-# - Bakcground
-# - Lighting
-# - clusters
-# - directions arrangement
-
-# Add remove objects -> need to decide questions
-# we have objects which are catered to a specific environment
-# then test it with the model to see responses
+# Tabletop Concepts:
+# - Table Surface (background)
+# - Lighting conditions
+# - Object placement (on/near table)
+# - Spatial relationships (left_of, right_of, in_front_of, behind, near)
 
 
 # ============================================================
@@ -29,6 +34,16 @@ class TableSurface(Concept):
     """
     Creates a table surface entity. Only one table is allowed.
     """
+
+    # Concept understanding evaluation statements
+    pos = [
+        "There is a table visible in the scene.",
+        "A table surface is present.",
+    ]
+    neg = [
+        "There is no table in this scene.",
+        "The scene shows only a floor or ground with no table.",
+    ]
 
     def preconditions(self, ir) -> bool:
         for e in ir.entities.values():
@@ -89,6 +104,14 @@ class GenericTabletopObject(Concept):
     """
     Places a general object on the table.
     """
+
+    # Concept understanding evaluation statements (generic - can be overridden per instance)
+    pos = [
+        "There is an object on the table.",
+    ]
+    neg = [
+        "The table surface is completely empty.",
+    ]
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         obj_name = self.params.get("object_name", self.params.get("name", "object"))  # Support both
@@ -267,159 +290,35 @@ class RemoveTabletopObject(Concept):
 
 
 # ============================================================
-# Concept Catalog Factory
+# Built-in Concept Instances
 # ============================================================
 
-from scenic_builder.beam_search import ConceptTemplate
+def get_tabletop_concepts() -> List[Concept]:
+    """
+    Get a list of tabletop concept instances.
 
-
-def build_tabletop_catalog() -> List[ConceptTemplate]:
-    """Build tabletop concept catalog for beam search."""
-    
-    def _next_id(prefix: str) -> str:
-        """Generate unique ID for concept."""
-        import random
-        return f"{prefix}#{random.randint(1000, 9999)}"
-    
+    Users can use these directly or create their own concepts.
+    Each call returns fresh instances.
+    """
     return [
-        ConceptTemplate(
-            "TableSurface",
-            lambda: TableSurface(
-                id=_next_id("TableSurface"),
-                name="Table Surface",
-                material="wood"
-            )
-        ),
-        ConceptTemplate(
-            "LightingCondition",
-            lambda: LightingCondition(
-                id=_next_id("LightingCondition"),
-                name="Lighting",
-                brightness=0.8,
-                type="ambient"
-            )
-        ),
-        ConceptTemplate(
-            "GenericTabletopObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("GenericTabletopObject"),
-                name="Generic Object",
-                object_name="cup"  # Goes into params['object_name']
-            )
-        ),
-        # Rule-matching concepts: create objects with tags that match tabletop rules
-        ConceptTemplate(
-            "KnifeObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("KnifeObject"),
-                name="Knife",
-                object_name="knife",
-                tags={"knife"}  # Matches Rule 1: "Knife Near Edge"
-            )
-        ),
-        ConceptTemplate(
-            "HotObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("HotObject"),
-                name="Hot Object",
-                object_name="hot_pot",
-                tags={"hot"},
-                material="metal"
-            )
-        ),
-        ConceptTemplate(
-            "PlasticObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("PlasticObject"),
-                name="Plastic Object",
-                object_name="plastic_container",
-                tags=set(),
-                material="plastic"  # Matches Rule 2: "Hot Object Near Plastic"
-            )
-        ),
-        ConceptTemplate(
-            "LiquidContainer",
-            lambda: GenericTabletopObject(
-                id=_next_id("LiquidContainer"),
-                name="Liquid Container",
-                object_name="bottle",
-                tags={"liquid_container"}  # Matches Rule 3: "Spill Hazard"
-            )
-        ),
-        ConceptTemplate(
-            "FragileObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("FragileObject"),
-                name="Fragile Object",
-                object_name="vase",
-                tags={"fragile"}  # Matches Rule 4: "Fragile Near Edge"
-            )
-        ),
-        ConceptTemplate(
-            "ImportantObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("ImportantObject"),
-                name="Important Object",
-                object_name="document",
-                tags={"important"}  # Matches Rule 5: "Object Blocking Access"
-            )
-        ),
-        ConceptTemplate(
-            "BlockerObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("BlockerObject"),
-                name="Blocker Object",
-                object_name="box",
-                tags={"blocker"}  # Matches Rule 5: "Object Blocking Access"
-            )
-        ),
-        ConceptTemplate(
-            "BookObject",
-            lambda: GenericTabletopObject(
-                id=_next_id("BookObject"),
-                name="Book",
-                object_name="book",
-                tags={"book"}  # Matches Rule 6: "Lighting Too Dim"
-            )
-        ),
-        ConceptTemplate(
-            "LeftOfTable",
-            lambda: LeftOfTable(
-                id=_next_id("LeftOfTable"),
-                name="Left Object"
-            )
-        ),
-        ConceptTemplate(
-            "RightOfTable",
-            lambda: RightOfTable(
-                id=_next_id("RightOfTable"),
-                name="Right Object"
-            )
-        ),
-        ConceptTemplate(
-            "FrontOfTable",
-            lambda: FrontOfTable(
-                id=_next_id("FrontOfTable"),
-                name="Front Object"
-            )
-        ),
-        ConceptTemplate(
-            "BackOfTable",
-            lambda: BackOfTable(
-                id=_next_id("BackOfTable"),
-                name="Back Object"
-            )
-        ),
-        ConceptTemplate(
-            "NearObject",
-            lambda: NearObject(
-                id=_next_id("NearObject"),
-                name="Near Object",
-                target="table"
-            )
-        ),
+        TableSurface(id="table_surface", name="Table Surface", material="wood"),
+        LightingCondition(id="lighting", name="Lighting", brightness=0.8, type="ambient"),
+        GenericTabletopObject(id="cup", name="Cup", object_name="cup"),
+        GenericTabletopObject(id="knife", name="Knife", object_name="knife", tags={"knife"}),
+        GenericTabletopObject(id="hot_pot", name="Hot Object", object_name="hot_pot", tags={"hot"}, material="metal"),
+        GenericTabletopObject(id="plastic_container", name="Plastic Object", object_name="plastic_container", material="plastic"),
+        GenericTabletopObject(id="bottle", name="Liquid Container", object_name="bottle", tags={"liquid_container"}),
+        GenericTabletopObject(id="vase", name="Fragile Object", object_name="vase", tags={"fragile"}),
+        GenericTabletopObject(id="document", name="Important Object", object_name="document", tags={"important"}),
+        GenericTabletopObject(id="box", name="Blocker Object", object_name="box", tags={"blocker"}),
+        GenericTabletopObject(id="book", name="Book", object_name="book", tags={"book"}),
+        LeftOfTable(id="left_obj", name="Left Object"),
+        RightOfTable(id="right_obj", name="Right Object"),
+        FrontOfTable(id="front_obj", name="Front Object"),
+        BackOfTable(id="back_obj", name="Back Object"),
+        NearObject(id="near_obj", name="Near Object", target="table"),
     ]
 
 
-# Export for backward compatibility
-TABLETOP_CONCEPTS = build_tabletop_catalog()
+# Default export
+TABLETOP_CONCEPTS = get_tabletop_concepts()

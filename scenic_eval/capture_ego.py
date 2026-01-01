@@ -64,8 +64,11 @@ try:
 except Exception as e:
     print("capture error:", e, file=sys.stderr)
 finally:
-    try: cam.stop(); cam.destroy()
-    except: pass
+    try:
+        cam.stop()
+        cam.destroy()
+    except Exception as cleanup_err:
+        print(f"camera cleanup error: {cleanup_err}", file=sys.stderr)
 """
 
 

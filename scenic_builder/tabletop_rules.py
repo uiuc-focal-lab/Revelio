@@ -187,3 +187,6 @@ TABLETOP_RULES: List[Rule] = [
         expected_answer="Increase the brightness or move the book closer to light.",
     ),
 ]
+
+# Convenience alias for simpler imports
+RULES = TABLETOP_RULES

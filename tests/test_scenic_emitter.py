@@ -1,5 +1,5 @@
-from tabletop_emitter import TabletopEmitter
-from unified_scene_system import SceneIR, Entity
+from scenic_builder.tabletop_emitter import TabletopEmitter
+from scenic_builder.unified_scene_system import SceneIR, Entity
 
 def make_test_ir():
     ir = SceneIR()

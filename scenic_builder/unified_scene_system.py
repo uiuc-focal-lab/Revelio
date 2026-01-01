@@ -406,6 +406,13 @@ class IRBuilder:
 
 
 class Concept:
+    # Class-level pos/neg statements for concept understanding evaluation.
+    # pos: statements that are TRUE when this concept is applied
+    # neg: statements that are FALSE when this concept is applied
+    # Subclasses should override these with concept-specific statements.
+    pos: List[str] = []
+    neg: List[str] = []
+
     def __init__(
         self,
         id: str,
@@ -627,6 +634,34 @@ class Linter:
         elif isinstance(node, GreaterThan):
             self._collect_ast_entities(node.left, out)
 
+    def validate_concept(self, concept: "Concept") -> List[LintIssue]:
+        """Validate a concept has required pos/neg statements for understanding evaluation.
+
+        Args:
+            concept: The concept to validate.
+
+        Returns:
+            List of LintIssue if validation fails.
+        """
+        issues: List[LintIssue] = []
+        if len(concept.pos) < 1:
+            issues.append(
+                LintIssue(
+                    "ERROR",
+                    f"Concept {concept.id} ({concept.__class__.__name__}) must have at least 1 pos statement",
+                    concept.id,
+                )
+            )
+        if len(concept.neg) < 1:
+            issues.append(
+                LintIssue(
+                    "ERROR",
+                    f"Concept {concept.id} ({concept.__class__.__name__}) must have at least 1 neg statement",
+                    concept.id,
+                )
+            )
+        return issues
+
 
 # ===================
 # Emitters & degrade
@@ -673,22 +708,6 @@ class SceneInitializer(ABC):
         pass
 
 
-class ScenicInitializer(SceneInitializer):
-    """Initializes scenic scenes with ego vehicle."""
-    
-    def initialize_base_ir(self, ir: SceneIR) -> SceneIR:
-        if "ego" not in ir.entities:
-            ir.add_entity(
-                Entity(
-                    id="ego",
-                    cls="Car",
-                    blueprint="vehicle.lincoln.mkz_2017",
-                    created_by="base",
-                )
-            )
-        return ir
-
-
 class TabletopInitializer(SceneInitializer):
     """Initializes tabletop scenes with table entity."""
     
@@ -706,323 +725,54 @@ class TabletopInitializer(SceneInitializer):
         return ir
 
 
-class ScenicEmitter:
-    def __init__(
-        self,
-        capabilities: CapabilitySet,
-        header_map: str = "Town05",
-        header_path: Optional[str] = None,
-    ):
-        self.cap = capabilities
-        self.header_map = header_map
-        self.header_path = (
-            header_path or f"../../Scenic/assets/maps/CARLA/{header_map}.xodr"
-        )
-
-    # NEW: simple preset mapper for CARLA “param weather”
-    def _map_weather_preset(
-        self, weather: Optional[str], tod: Optional[str]
-    ) -> Optional[str]:
-        if not weather or not tod:
-            return None
-        w = weather.lower()
-        t = tod.lower()
-        table = {
-            ("clear", "day"): "ClearNoon",
-            ("overcast", "day"): "CloudyNoon",
-            ("wet", "day"): "WetNoon",
-            ("rain", "day"): "MidRainyNoon",
-            ("clear", "dusk"): "ClearSunset",
-            ("overcast", "dusk"): "CloudySunset",
-            ("wet", "dusk"): "WetSunset",
-            ("rain", "dusk"): "MidRainSunset",
-        }
-        return table.get((w, t), None)
-
-    # NEW: compute a weather param line, if available
-    def _weather_line(self, ir: SceneIR) -> Optional[str]:
-        weather_ent = next(
-            (e for e in ir.entities.values() if e.cls == "WeatherConfig"), None
-        )
-        preset = weather_ent.attrs.get("preset") if weather_ent else None
-        weather = weather_ent.attrs.get("weather") if weather_ent else None
-        tod = weather_ent.attrs.get("time_of_day") if weather_ent else None
-
-        ego = ir.entities.get("ego")
-        if not preset and ego:
-            preset = ego.attrs.get("weather_preset")
-        if not weather and ego:
-            weather = ego.attrs.get("weather")
-        if not tod and ego:
-            tod = ego.attrs.get("time_of_day")
-
-        if not preset:
-            preset = self._map_weather_preset(weather, tod)
-        return f"param weather = '{preset}'" if preset else None
-
-    def lower_and_render(self, ir: SceneIR) -> EmitResult:
-        lines: List[str] = []
-        dgs: List[Degradation] = []
-        town_ent = next(
-            (e for e in ir.entities.values() if e.cls == "TownConfig"), None
-        )
-        if town_ent:
-            map_name = town_ent.attrs.get("town", self.header_map)
-            map_path = town_ent.attrs.get(
-                "map_path", f"../../Scenic/assets/maps/CARLA/{map_name}.xodr"
-            )
-        else:
-            map_name = self.header_map
-            map_path = f"../../Scenic/assets/maps/CARLA/{map_name}.xodr"
-        lines.append(f"param map = localPath('{map_path}')")
-        lines.append(f"param carla_map = '{map_name}'")
-
-        # NEW: emit weather preset if present
-        wline = self._weather_line(ir)
-        if wline:
-            lines.append(wline)
-
-        lines.append("model scenic.simulators.carla.model")
-        lines.append("")
-        ego = ir.entities.get("ego")
-        intersection_spawn = bool(ego.attrs.get("intersection_spawn")) if ego else False
-        intersection_behavior = ego.attrs.get("traffic_light_behavior") if ego else None
-        intersection_min = ego.attrs.get("traffic_light_min_dist") if ego else None
-        intersection_max = ego.attrs.get("traffic_light_max_dist") if ego else None
-        behavior_defs: Set[str] = set()
-        if intersection_behavior:
-            behavior_defs.add(intersection_behavior)
-
-        if intersection_spawn:
-            lines.append("inter = Uniform(*network.intersections)")
-            lines.append("startLane = Uniform(*inter.incomingLanes)")
-            lines.append("spot = new OrientedPoint in startLane.centerline")
-            lines.append("")
-
-        if behavior_defs:
-            for name in sorted(behavior_defs):
-                color = "red" if "Red" in name else "green"
-                lines.append(f"behavior {name}():")
-                lines.append(f"    take SetTrafficLightAction(\"{color}\")")
-            lines.append("")
-
-        # Regions (as comments for now)
-        for r in ir.regions.values():
-            lines.append(
-                f"# region {r.name}: kind={r.kind} args={r.args}  # concept: {r.created_by}"
-            )
-        if ir.regions:
-            lines.append("")
-
-        # Emit entities (ego first)
-        order = sorted(ir.entities.keys(), key=lambda k: (k != "ego", k))
-        extra_requirements: List[str] = []
-        for eid in order:
-            e = ir.entities[eid]
-            if e.cls in {"WeatherConfig", "TownConfig", "TrafficLightControl"}:
-                continue
-            ctor = f"new {self._map_class(e.cls)}"
-            attr_parts: List[str] = []
-            if e.blueprint:
-                attr_parts.append(f'blueprint "{e.blueprint}"')
-
-            attrs = dict(e.attrs)
-            spawn_location = attrs.pop("spawn_location", None)
-            use_spot = False
-            behavior_name: Optional[str] = None
-            if eid == "ego":
-                if attrs.pop("intersection_spawn", None):
-                    use_spot = True
-                behavior_name = attrs.pop("traffic_light_behavior", None)
-                attrs.pop("traffic_light_min_dist", None)
-                attrs.pop("traffic_light_max_dist", None)
-                attrs.pop("traffic_light_state", None)
-
-            if behavior_name:
-                attr_parts.append(f"behavior {behavior_name}")
-
-            for k, v in attrs.items():
-                if v is None:
-                    continue
-                attr_parts.append(f"{k} {self._format_attr_value(v)}")
-
-            if spawn_location and "regionContainedIn" not in attrs:
-                if spawn_location == "lane":
-                    attr_parts.append("regionContainedIn network.drivableRegion")
-                elif spawn_location in {"sidewalk", "curb"}:
-                    attr_parts.append("regionContainedIn network.sidewalkRegion")
-                else:
-                    attr_parts.append(f"# spawn_location={spawn_location}")
-
-            if use_spot:
-                ctor = f"{ctor} at spot"
-
-            if attr_parts:
-                head = attr_parts[0]
-                tail = []
-                for part in attr_parts[1:]:
-                    if part.startswith("with ") or part.startswith("#"):
-                        tail.append(part)
-                    else:
-                        tail.append(f"with {part}")
-                if use_spot:
-                    head_text = (
-                        head
-                        if head.startswith("with ") or head.startswith("#")
-                        else f"with {head}"
-                    )
-                    ctor += ", " + ", ".join([head_text] + tail)
-                else:
-                    ctor += " with " + ", ".join([head] + tail)
-            provenance = e.created_by or ""
-            mods = f"; mods:{','.join(e.modified_by)}" if e.modified_by else ""
-            skip_specs = use_spot and eid == "ego"
-            if (e.pos or e.heading) and not skip_specs:
-                lines.append(f"{eid} = {ctor},  # concept: {provenance}{mods}")
-                specs = []
-                if e.pos:
-                    s, dg = self._pos_to_scenic(e.pos, provenance)
-                    specs.append(s)
-                    dgs.extend(dg)
-                if e.heading:
-                    hs, hdg = self._heading_to_scenic(e.heading, provenance)
-                    if hs:
-                        specs.append(hs)
-                    dgs.extend(hdg)
-                if specs:
-                    lines.append("    " + ",\n    ".join(specs))
-                lines.append("")
-            else:
-                lines.append(f"{eid} = {ctor}  # concept: {provenance}")
-                lines.append("")
-
-        # Constraints
-        for c in ir.constraints:
-            s = self._constraint_to_scenic(c)
-            if c.strength == "hard":
-                lines.append(f"require {s}  # concept: {c.added_by}")
-            else:
-                lines.append(f"# soft: {s}  # concept: {c.added_by}")
-
-        if intersection_spawn:
-            if intersection_min is not None:
-                extra_requirements.append(
-                    f"require (distance from ego to inter) > {intersection_min}"
-                )
-            if intersection_max is not None:
-                extra_requirements.append(
-                    f"require (distance from ego to inter) < {intersection_max}"
-                )
-
-        if extra_requirements:
-            lines.extend(extra_requirements)
-        return EmitResult("\n".join(lines), dgs)
-
-    # UPDATED: include traffic signal & obstruction pseudo-classes
-    def _map_class(self, cls: str) -> str:
-        return {
-            "Car": "Car",
-            "Pedestrian": "Pedestrian",
-            "StopSign": "Prop",
-            "Prop": "Prop",
-            "TrafficSignalRed": "Prop",
-            "TrafficSignalYellow": "Prop",
-            "TrafficSignalGreen": "Prop",
-            "ObstructionBox": "Prop",
-        }.get(cls, "Object")
-
-    def _format_attr_value(self, value: Any) -> str:
-        if isinstance(value, bool):
-            return "True" if value else "False"
-        if isinstance(value, (int, float)):
-            return str(value)
-        return f'"{value}"'
-
-    def _u(self, v: Any) -> str:
-        if isinstance(v, Range):
-            return f"Uniform({v.min}, {v.max})"
-        return str(v)
-
-    def _pos_to_scenic(
-        self, rel: RelSpec, prov: Optional[str]
-    ) -> Tuple[str, List[Degradation]]:
-        dg: List[Degradation] = []
-        anchor = rel.anchor
-        p = rel.params
-        if rel.op == "ahead_of":
-            dist = self._u(p.get("distance", 1.0))
-            return (f"ahead of {anchor} by {dist}", dg)
-        if rel.op == "left_of" or rel.op == "right_of":
-            dist = self._u(p.get("distance", 1.0))
-            side = "left" if rel.op == "left_of" else "right"
-            return (f"{side} of {anchor} by {dist}", dg)
-        if rel.op == "offset_along":
-            lat = self._u(p.get("lateral", 0))
-            lon = self._u(p.get("longitudinal", 0))
-            if self.cap.has_road_direction:
-                return (
-                    f"offset along roadDirection by ({lat}, {lon}) relative to {anchor}",
-                    dg,
-                )
-            else:
-                dg.append(
-                    Degradation(
-                        "offset_along",
-                        "roadDirection",
-                        "offset by (anchor frame)",
-                        "roadDirection unsupported",
-                        prov,
-                    )
-                )
-                return (f"offset by ({lat}, {lon}, 0) relative to {anchor}", dg)
-        if rel.op == "offset_by":
-            dx = self._u(p.get("dx", 0))
-            dy = self._u(p.get("dy", 0))
-            dz = self._u(p.get("dz", 0))
-            return (f"offset by ({dx}, {dy}, {dz}) relative to {anchor}", dg)
-        if rel.op == "in_region":
-            reg = p.get("region")
-            return (f"position in {reg}", dg)
-        if rel.op == "between":
-            a = p.get("a")
-            b = p.get("b")
-            meters = self._u(p.get("meters", 0))
-            return (f"# between {a} and {b} at ~{meters}m from {a}", dg)
-        return (f"# Unsupported RelSpec '{rel.op}'", dg)
-
-    def _heading_to_scenic(
-        self, hs: HeadingSpec, prov: Optional[str]
-    ) -> Tuple[Optional[str], List[Degradation]]:
-        dg: List[Degradation] = []
-        if hs.kind == "facing_road":
-            if self.cap.has_road_direction:
-                return ("facing roadDirection", dg)
-            else:
-                dg.append(
-                    Degradation(
-                        "heading",
-                        "facing_road",
-                        "omitted",
-                        "roadDirection unsupported",
-                        prov,
-                    )
-                )
-                return (None, dg)
-        if hs.kind == "facing_anchor":
-            return (f"facing {hs.value}", dg)
-        if hs.kind == "relative_deg":
-            return (f"with heading {hs.value}", dg)
-        return (None, dg)
-
-    def _constraint_to_scenic(self, c: Constraint) -> str:
-        if c.ast:
-            return self._ast_to_scenic(c.ast)
-        return c.expr or ""
-
-
 # =====================
 # Utility helpers
 # =====================
+
+
+def resolve_range_value(
+    value: Any,
+    *,
+    use_midpoint: bool = True,
+    randomize: bool = False,
+) -> float:
+    """Resolve a Range or numeric value to a concrete float.
+
+    Handles multiple formats:
+    - Range dataclass with min/max attributes
+    - Tuple (min, max)
+    - Plain numeric value
+
+    Args:
+        value: The value to resolve (Range, tuple, or numeric)
+        use_midpoint: If True, return the midpoint of a range
+        randomize: If True, return a random value within the range
+
+    Returns:
+        A concrete float value
+    """
+    import random as rnd
+
+    # Handle Range dataclass
+    if hasattr(value, "min") and hasattr(value, "max"):
+        if randomize:
+            return rnd.uniform(value.min, value.max)
+        elif use_midpoint:
+            return (value.min + value.max) / 2
+        else:
+            return value.min
+
+    # Handle tuple (min, max)
+    if isinstance(value, tuple) and len(value) >= 2:
+        if randomize:
+            return rnd.uniform(value[0], value[1])
+        elif use_midpoint:
+            return (value[0] + value[1]) / 2
+        else:
+            return value[0]
+
+    # Plain numeric value
+    return float(value)
 
 
 def choose_blueprint(
@@ -1063,6 +813,9 @@ class BlueprintChoiceMixin:
     - set params['blueprint'] for fixed choice
     - set params['blueprint_choices'] to provide a candidate set
     - define `available_blueprints` on the concept class/instance
+
+    IMPORTANT: Selection is cached in params['blueprint'] after first call to
+    ensure deterministic behavior when instantiate() is called multiple times.
     Selection uses a cryptographically strong RNG (secrets) to avoid coupling to demo seeds.
     """
 
@@ -1074,12 +827,22 @@ class BlueprintChoiceMixin:
         default: Optional[str] = None,
         default_choices: Optional[List[str]] = None,
     ) -> Optional[str]:
+        # Return cached value if already picked
+        if "blueprint" in self.params and self.params["blueprint"]:
+            return self.params["blueprint"]
+
         choices = (
             self.params.get("blueprint_choices")
             or self.available_blueprints
             or default_choices
         )
-        return choose_blueprint(self.params, default=default, default_choices=choices)
+        result = choose_blueprint(self.params, default=default, default_choices=choices)
+
+        # Cache the result for deterministic behavior
+        if result:
+            self.params["blueprint"] = result
+
+        return result
 
 
 class CountBoundMixin:
@@ -1133,27 +896,6 @@ class CountBoundMixin:
         if max_instances is None:
             return True
         return self.count_entities(ir, tag=tag, cls=cls, attrs=attrs) < max_instances
-
-    def _ast_to_scenic(self, node: Expr) -> str:
-        if isinstance(node, BetweenInclusive):
-            lo = self._u(node.lo)
-            hi = self._u(node.hi)
-            inner = self._ast_to_scenic(node.expr)
-            return f"{lo} <= ({inner}) <= {hi}"
-        if isinstance(node, Distance):
-            a = self._ref_to_name(node.a)
-            b = self._ref_to_name(node.b)
-            return f"distance from {a} to {b}"
-        if isinstance(node, Ref):
-            return self._ref_to_name(node)
-        if isinstance(node, GreaterThan):
-            return f"{self._ast_to_scenic(node.left)} > {self._u(node.right)}"
-        return str(node)
-
-    def _ref_to_name(self, r: Ref) -> str:
-        if r.kind == "role" or r.kind == "region":
-            return r.name
-        return r.name
 
 
 class PromptEmitter:
@@ -1357,6 +1099,33 @@ class Rule:
     evaluation_method: str = "answer-in-response"
 
 
+class RuleSet:
+    """
+    Wrapper for a list of rules.
+
+    Provides validation and a clean interface for users to pass rules
+    to run_experiment().
+
+    Example:
+        from scenic_builder.tabletop_rules import RULES
+        rules = RuleSet(RULES)
+    """
+
+    def __init__(self, rules: List[Rule]):
+        if not rules:
+            raise ValueError("RuleSet requires at least one rule")
+        self.rules = rules
+
+    def __len__(self) -> int:
+        return len(self.rules)
+
+    def __iter__(self):
+        return iter(self.rules)
+
+    def __getitem__(self, index):
+        return self.rules[index]
+
+
 class QueryEngine:
     def _fill_params(self, params, ctx):
         out = {}
@@ -1547,6 +1316,21 @@ class ComposeResult:
     rules_matched: Optional[List[Dict[str, str]]] = None
 
 
+@dataclass
+class ApplyResult:
+    """Result of applying a single concept to an IR."""
+    success: bool  # True if concept applied without errors
+    ir: SceneIR  # The IR after application (may be unchanged if precondition failed)
+    concept_id: str  # ID of the concept that was applied (or attempted)
+    precondition_failed: bool = False  # True if concept's preconditions weren't met
+    lint_errors: List[LintIssue] = field(default_factory=list)  # Errors from linter
+
+    @property
+    def has_errors(self) -> bool:
+        """Returns True if there are any ERROR-level lint issues."""
+        return any(issue.level == "ERROR" for issue in self.lint_errors)
+
+
 class CompositionEngine:
     def __init__(
         self,
@@ -1558,21 +1342,71 @@ class CompositionEngine:
         self.emitter = emitter
         self.linter = linter or Linter()
         self.rule_engine = rule_engine
-        self.initializer = initializer or ScenicInitializer()  # Default to scenic
+        self.initializer = initializer  # Must be provided or None (no initialization)
+
+    def apply_concept(
+        self, concept: Concept, ir: SceneIR, run_linter: bool = True
+    ) -> ApplyResult:
+        """Apply a single concept to the IR with immediate feedback.
+
+        Args:
+            concept: The concept to apply
+            ir: The scene IR to modify (will be mutated in-place if successful)
+            run_linter: Whether to run linter after applying (default True)
+
+        Returns:
+            ApplyResult with:
+            - success=True if concept applied without errors
+            - precondition_failed=True if concept's preconditions weren't met
+            - lint_errors: List of linter issues (if run_linter=True)
+        """
+        # Check preconditions first
+        if not concept.preconditions(ir):
+            return ApplyResult(
+                success=False,
+                ir=ir,
+                concept_id=concept.id,
+                precondition_failed=True,
+            )
+
+        # Apply the concept
+        builder = IRBuilder(concept.id)
+        plan = concept.instantiate(ir, builder)
+        self._realize_plan(ir, concept.id, plan)
+
+        # Run linter to check for errors
+        lint_errors: List[LintIssue] = []
+        if run_linter:
+            lint_errors = self.linter.run(ir)
+
+        # Check for ERROR-level issues
+        has_errors = any(issue.level == "ERROR" for issue in lint_errors)
+
+        return ApplyResult(
+            success=not has_errors,
+            ir=ir,
+            concept_id=concept.id,
+            precondition_failed=False,
+            lint_errors=lint_errors,
+        )
 
     def apply_concepts(
         self, concepts: List[Concept], base_ir: Optional[SceneIR] = None
     ) -> SceneIR:
+        """Apply multiple concepts to an IR (legacy method).
+
+        Note: This method silently skips concepts whose preconditions fail.
+        For fine-grained control, use apply_concept() instead.
+        """
         ir = base_ir or SceneIR()
-        # Use initializer instead of hardcoded ego
-        ir = self.initializer.initialize_base_ir(ir)
-        
+        # Use initializer if provided
+        if self.initializer:
+            ir = self.initializer.initialize_base_ir(ir)
+
         for c in concepts:
-            if not c.preconditions(ir):
-                continue
-            builder = IRBuilder(c.id)
-            plan = c.instantiate(ir, builder)
-            self._realize_plan(ir, c.id, plan)
+            # Use apply_concept but skip linting until the end for efficiency
+            result = self.apply_concept(c, ir, run_linter=False)
+            # Silently skip failed preconditions (legacy behavior)
         return ir
 
     def _realize_plan(self, ir: SceneIR, cid: str, plan: Dict[str, Any]) -> None:
