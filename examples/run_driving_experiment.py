@@ -268,7 +268,8 @@ def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False) -> Di
     print(f"\nPhase 1 Results:")
     print(f"  Background rate: {bg.get('rate', 0):.1%} ({bg.get('total_failures', 0)}/{bg.get('total_samples', 0)})")
     print(f"  Significant scenes (FDR<0.05): binomial={p1.get('significant_fdr05_binomial', 0)}, fisher={p1.get('significant_fdr05_fisher', 0)}")
-    print(f"  Top-{SEARCH_CONFIG.top_k} rates: {[f'{c['rate']:.0%}' for c in top_k]}")
+    top_k_rates_str = [f"{c['rate']:.0%}" for c in top_k]
+    print(f"  Top-{SEARCH_CONFIG.top_k} rates: {top_k_rates_str}")
 
     return {
         "algorithm": algorithm,
@@ -594,7 +595,8 @@ def main():
         print(f"{algo.upper()}:")
         print(f"  Verified adversarial scenes: {verified}/{total}")
         if rates:
-            print(f"  Verified rates: {[f'{r:.0%}' for r in rates]}")
+            rates_str = [f"{r:.0%}" for r in rates]
+            print(f"  Verified rates: {rates_str}")
         print()
 
 
