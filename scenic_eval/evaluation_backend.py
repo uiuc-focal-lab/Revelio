@@ -696,7 +696,7 @@ class ScenicBackend(EvaluationBackend):
         logger.info("Created fresh VLM pool and scenic worker for request")
 
         try:
-            return self._run_scenic(req, vlm_pool, in_queue, out_queue)
+            return self._run_scenic(req, vlm_pool, in_queue, out_queue, scenic_proc)
         finally:
             logger.info("Shutting down workers for request")
             # Shutdown scenic worker
@@ -712,7 +712,8 @@ class ScenicBackend(EvaluationBackend):
             vlm_pool.shutdown()
 
     def _run_scenic(self, req: "RunRequest", vlm_pool: VLMWorkerPool,
-                    in_queue: multiprocessing.Queue, out_queue: multiprocessing.Queue) -> "RunResult":
+                    in_queue: multiprocessing.Queue, out_queue: multiprocessing.Queue,
+                    scenic_proc: multiprocessing.Process) -> "RunResult":
         """Internal method that does the actual work with provided workers."""
 
         # Create run directory
