@@ -1,4 +1,4 @@
-"""Tests for ScenicEmitter and TabletopEmitter output format."""
+"""Tests for ScenicEmitter and IndoorSafetyEmitter output format."""
 
 import sys
 from pathlib import Path
@@ -6,9 +6,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent / "scenic_builder"))
 
-from scenic_builder.unified_scene_system import SceneIR, Entity, RelSpec, Range, CapabilitySet
+from scenic_builder.unified_scene_system import SceneIR, Entity, RelSpec, Range
 from scenic_builder.scenic_emitter import ScenicEmitter
-from scenic_builder.tabletop_emitter import TabletopEmitter
+from scenic_builder.indoor_safety_emitter import IndoorSafetyEmitter
 
 
 def make_driving_ir() -> SceneIR:
@@ -27,19 +27,21 @@ def make_driving_ir() -> SceneIR:
     return ir
 
 
-def make_tabletop_ir() -> SceneIR:
-    """Create a minimal tabletop scene IR."""
+def make_indoor_safety_ir() -> SceneIR:
+    """Create a minimal indoor safety scene IR."""
     ir = SceneIR()
-    ir.entities["table"] = Entity(
-        id="table",
-        cls="table",
-        attrs={"color": "brown", "shape": "rectangular"},
+    ir.entities["kitchen"] = Entity(
+        id="kitchen",
+        cls="scene",
+        tags={"scene", "indoor", "kitchen"},
+        attrs={"room_type": "kitchen", "lighting": "bright"},
     )
-    ir.entities["cup1"] = Entity(
-        id="cup1",
-        cls="cup",
-        pos=RelSpec(anchor="table", op="on_surface", params={}),
-        attrs={"color": "red"},
+    ir.entities["mug"] = Entity(
+        id="mug",
+        cls="mug",
+        tags={"container", "liquid_holder"},
+        pos=RelSpec(anchor="counter", op="on_surface", params={}),
+        attrs={"state": "tipped", "liquid": "coffee"},
     )
     return ir
 
@@ -47,8 +49,7 @@ def make_tabletop_ir() -> SceneIR:
 class TestScenicEmitter:
     def test_emits_valid_scenic_code(self):
         ir = make_driving_ir()
-        cap = CapabilitySet()
-        emitter = ScenicEmitter(capabilities=cap)
+        emitter = ScenicEmitter()
 
         result = emitter.lower_and_render(ir)
 
@@ -61,8 +62,7 @@ class TestScenicEmitter:
 
     def test_handles_empty_ir(self):
         ir = SceneIR()
-        cap = CapabilitySet()
-        emitter = ScenicEmitter(capabilities=cap)
+        emitter = ScenicEmitter()
 
         result = emitter.lower_and_render(ir)
 
@@ -70,10 +70,10 @@ class TestScenicEmitter:
         assert result is not None
 
 
-class TestTabletopEmitter:
+class TestIndoorSafetyEmitter:
     def test_emits_text_description(self):
-        ir = make_tabletop_ir()
-        emitter = TabletopEmitter()
+        ir = make_indoor_safety_ir()
+        emitter = IndoorSafetyEmitter()
 
         result = emitter.lower_and_render(ir)
 
@@ -83,16 +83,38 @@ class TestTabletopEmitter:
 
         # Should mention the objects
         artifact_lower = result.artifact.lower()
-        assert "table" in artifact_lower or "cup" in artifact_lower
+        assert "kitchen" in artifact_lower or "mug" in artifact_lower
 
     def test_handles_empty_ir(self):
         ir = SceneIR()
-        emitter = TabletopEmitter()
+        emitter = IndoorSafetyEmitter()
 
         result = emitter.lower_and_render(ir)
 
         # Should not crash
         assert result is not None
+
+    def test_produces_verification_checklist(self):
+        ir = make_indoor_safety_ir()
+        emitter = IndoorSafetyEmitter()
+
+        result = emitter.lower_and_render(ir)
+
+        # Should have verification checklist
+        assert hasattr(result, 'verification_checklist')
+        assert result.verification_checklist is not None
+
+    def test_produces_ground_truth(self):
+        ir = make_indoor_safety_ir()
+        emitter = IndoorSafetyEmitter()
+
+        result = emitter.lower_and_render(ir)
+
+        # Should have ground truth
+        assert hasattr(result, 'ground_truth')
+        assert result.ground_truth is not None
+        # Should contain relevant keys
+        assert 'container_tipped' in result.ground_truth
 
 
 if __name__ == "__main__":
@@ -103,10 +125,12 @@ if __name__ == "__main__":
     t.test_handles_empty_ir()
     print("  OK")
 
-    print("Testing TabletopEmitter...")
-    t = TestTabletopEmitter()
+    print("Testing IndoorSafetyEmitter...")
+    t = TestIndoorSafetyEmitter()
     t.test_emits_text_description()
     t.test_handles_empty_ir()
+    t.test_produces_verification_checklist()
+    t.test_produces_ground_truth()
     print("  OK")
 
     print("\nAll tests passed!")

@@ -20,6 +20,13 @@ try:
 except ImportError:
     HAS_GEMINI = False
 
+try:
+    import torch
+    from diffusers import CogView4Pipeline
+    HAS_COGVIEW4 = True
+except ImportError:
+    HAS_COGVIEW4 = False
+
 
 class ImageGenerator:
     """Base class for image generators."""
@@ -130,6 +137,83 @@ class GeminiGenerator(ImageGenerator):
             raise RuntimeError(f"Gemini generation failed: {exc}") from exc
 
 
+class CogView4Generator(ImageGenerator):
+    """CogView4 image generator using diffusers."""
+
+    def __init__(
+        self,
+        model_id: str = "THUDM/CogView4-6B",
+        device: Optional[str] = None,
+        height: int = 1024,
+        width: int = 1024,
+        guidance_scale: float = 5.0,
+        num_inference_steps: int = 50,
+    ):
+        if not HAS_COGVIEW4:
+            raise ImportError(
+                "diffusers and torch packages required. "
+                "Install with: pip install diffusers torch"
+            )
+
+        self.model_id = model_id
+        self.device = device
+        self.height = height
+        self.width = width
+        self.guidance_scale = guidance_scale
+        self.num_inference_steps = num_inference_steps
+
+        # Load pipeline (lazy loading)
+        self._pipe = None
+
+    def _load_pipeline(self):
+        """Load the CogView4 pipeline."""
+        if self._pipe is None:
+            logger.info(f"Loading CogView4 model: {self.model_id}")
+            self._pipe = CogView4Pipeline.from_pretrained(
+                self.model_id,
+                torch_dtype=torch.bfloat16,
+            )
+            self._pipe.enable_model_cpu_offload()
+            self._pipe.vae.enable_slicing()
+            self._pipe.vae.enable_tiling()
+            logger.info("CogView4 model loaded successfully")
+
+    def generate(self, prompt: str, output_path: Path, **kwargs) -> Path:
+        """Generate image using CogView4."""
+        self._load_pipeline()
+
+        seed = kwargs.get("seed", 42)
+        height = kwargs.get("height", self.height)
+        width = kwargs.get("width", self.width)
+        guidance_scale = kwargs.get("guidance_scale", self.guidance_scale)
+        num_inference_steps = kwargs.get("num_inference_steps", self.num_inference_steps)
+
+        logger.info(f"Generating image with CogView4 (seed={seed})")
+
+        try:
+            image = self._pipe(
+                prompt,
+                height=height,
+                width=width,
+                guidance_scale=guidance_scale,
+                num_inference_steps=num_inference_steps,
+                generator=torch.Generator("cpu").manual_seed(seed),
+            ).images[0]
+
+            image.save(output_path)
+            logger.info(f"CogView4 generated image: {output_path}")
+
+            # Clear CUDA cache
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+            return output_path
+
+        except Exception as exc:
+            logger.exception("CogView4 generation failed")
+            raise RuntimeError(f"CogView4 generation failed: {exc}") from exc
+
+
 class PlaceholderGenerator(ImageGenerator):
     """Placeholder generator that creates text-on-image."""
     
@@ -184,31 +268,43 @@ class ImageGeneratorManager:
     def load(self, generator_type: str, **kwargs) -> ImageGenerator:
         """
         Load an image generator by type.
-        
+
         Supported types:
+        - "cogview4": CogView4-6B local model (requires GPU)
         - "gemini": Google Gemini image generation (requires GEMINI_API_KEY)
         - "placeholder": Text-on-image placeholder (always works)
-        
+
         Additional kwargs are passed to the generator constructor.
         """
         generator_type = generator_type.lower()
-        
-        if generator_type == "gemini":
+
+        if generator_type == "cogview4":
+            generator = CogView4Generator(
+                model_id=kwargs.get("model_id", "THUDM/CogView4-6B"),
+                device=kwargs.get("device"),
+                height=kwargs.get("height", 1024),
+                width=kwargs.get("width", 1024),
+                guidance_scale=kwargs.get("guidance_scale", 5.0),
+                num_inference_steps=kwargs.get("num_inference_steps", 50),
+            )
+            name = "cogview4"
+
+        elif generator_type == "gemini":
             generator = GeminiGenerator(
                 model_id=kwargs.get("model_id", "gemini-3-pro-image-preview"),
                 api_key=kwargs.get("api_key") or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"),
                 image_size=kwargs.get("image_size", "1K"),
             )
             name = f"gemini-{kwargs.get('model_id', '3-pro-image-preview')}"
-        
+
         elif generator_type == "placeholder":
             generator = PlaceholderGenerator()
             name = "placeholder"
-        
+
         else:
             raise ValueError(
                 f"Unknown image generator type: {generator_type}. "
-                f"Supported: gemini, placeholder"
+                f"Supported: cogview4, gemini, placeholder"
             )
         
         self.current_generator = generator

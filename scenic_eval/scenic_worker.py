@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from .capture_ego import capture_frames_for_ego
-from .carla_manager import ensure_carla_running
+from .carla_manager import restart_carla
 from .scenic_runner import start_scenic_process, stop_scenic_process
 from .utils import clean_keep_frame
 
@@ -54,6 +54,11 @@ def run_scenic_worker(in_queue, out_queue):
         cmd = message.get("cmd")
         if cmd == "shutdown":
             break
+        if cmd == "flush":
+            # Acknowledge that worker is idle and ready for new task
+            # This is used for synchronization before starting a new request
+            out_queue.put({"type": "flush_ack", "task_id": message.get("task_id", "flush")})
+            continue
         if cmd != "run":
             continue
 
@@ -70,6 +75,20 @@ def run_scenic_worker(in_queue, out_queue):
                     "message": str(exc),
                 }
             )
+
+
+def _log_to_file(log_path: Path, message: str, level: str = "INFO") -> None:
+    """Log message to both file and logger."""
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    log_line = f"[{timestamp}] [{level}] {message}\n"
+    with log_path.open("a") as f:
+        f.write(log_line)
+    if level == "ERROR":
+        logger.error(message)
+    elif level == "WARNING":
+        logger.warning(message)
+    else:
+        logger.info(message)
 
 
 def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
@@ -96,18 +115,26 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
         if path.exists():
             path.unlink()
 
-    ensure_carla_running(
+    success_count = 0
+    attempts = 0
+    max_attempts = max(num_examples * 3, num_examples + 2)
+    carla_restarts = 0
+    max_carla_restarts = 3  # Max total CARLA restarts per request
+
+    # Start CARLA once at the beginning
+    carla_start_time = time.time()
+    _log_to_file(scenic_log_path, f"[CARLA] Starting CARLA (restart 1/{max_carla_restarts})")
+    restart_carla(
         name=carla_name,
         image=carla_image,
         rpc_port=carla_rpc_port,
         gpu_device=carla_gpu_device,
     )
-
-    success_count = 0
-    attempts = 0
-    max_attempts = max(num_examples * 3, num_examples + 2)
+    carla_restarts = 1
+    _log_to_file(scenic_log_path, f"[CARLA] Started in {time.time() - carla_start_time:.1f}s")
 
     while success_count < num_examples and attempts < max_attempts:
+        frame_start_time = time.time()
         if attempts < len(provided_seeds):
             seed = provided_seeds[attempts]
         else:
@@ -164,6 +191,8 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
             cap_log_fh.close()
 
         if kept is None:
+            frame_time = time.time() - frame_start_time
+            _log_to_file(scenic_log_path, f"[CARLA] Attempt {attempts} FAILED (no frame) in {frame_time:.1f}s, seed {seed}", "WARNING")
             out_queue.put(
                 {
                     "task_id": task_id,
@@ -176,11 +205,25 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
                     "scenic_stderr": scenic_stderr,
                 }
             )
+            # Restart CARLA on failure (if we haven't hit max restarts)
+            if carla_restarts < max_carla_restarts:
+                carla_restarts += 1
+                _log_to_file(scenic_log_path, f"[CARLA] Restarting CARLA ({carla_restarts}/{max_carla_restarts})", "WARNING")
+                carla_start_time = time.time()
+                restart_carla(
+                    name=carla_name,
+                    image=carla_image,
+                    rpc_port=carla_rpc_port,
+                    gpu_device=carla_gpu_device,
+                )
+                _log_to_file(scenic_log_path, f"[CARLA] Restarted in {time.time() - carla_start_time:.1f}s")
             time.sleep(inter_attempt_delay)
             continue
 
         kept_final = clean_keep_frame(attempt_frames, use_frame_num)
         if kept_final is None:
+            frame_time = time.time() - frame_start_time
+            _log_to_file(scenic_log_path, f"[CARLA] Attempt {attempts} FAILED (clean_keep_frame) in {frame_time:.1f}s, seed {seed}", "WARNING")
             out_queue.put(
                 {
                     "task_id": task_id,
@@ -193,10 +236,23 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
                     "scenic_stderr": scenic_stderr,
                 }
             )
+            if carla_restarts < max_carla_restarts:
+                carla_restarts += 1
+                _log_to_file(scenic_log_path, f"[CARLA] Restarting CARLA ({carla_restarts}/{max_carla_restarts})", "WARNING")
+                carla_start_time = time.time()
+                restart_carla(
+                    name=carla_name,
+                    image=carla_image,
+                    rpc_port=carla_rpc_port,
+                    gpu_device=carla_gpu_device,
+                )
+                _log_to_file(scenic_log_path, f"[CARLA] Restarted in {time.time() - carla_start_time:.1f}s")
             time.sleep(inter_attempt_delay)
             continue
 
         if not _wait_for_complete(kept_final):
+            frame_time = time.time() - frame_start_time
+            _log_to_file(scenic_log_path, f"[CARLA] Attempt {attempts} FAILED (wait_for_complete) in {frame_time:.1f}s, seed {seed}", "WARNING")
             out_queue.put(
                 {
                     "task_id": task_id,
@@ -209,11 +265,25 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
                     "scenic_stderr": scenic_stderr,
                 }
             )
+            if carla_restarts < max_carla_restarts:
+                carla_restarts += 1
+                _log_to_file(scenic_log_path, f"[CARLA] Restarting CARLA ({carla_restarts}/{max_carla_restarts})", "WARNING")
+                carla_start_time = time.time()
+                restart_carla(
+                    name=carla_name,
+                    image=carla_image,
+                    rpc_port=carla_rpc_port,
+                    gpu_device=carla_gpu_device,
+                )
+                _log_to_file(scenic_log_path, f"[CARLA] Restarted in {time.time() - carla_start_time:.1f}s")
             time.sleep(inter_attempt_delay)
             continue
 
+        # Success!
+        frame_time = time.time() - frame_start_time
         npy_source = kept_final.with_suffix(".npy")
         success_count += 1
+        _log_to_file(scenic_log_path, f"[CARLA] Sample {success_count}/{num_examples} captured in {frame_time:.1f}s (attempt {attempts}, seed {seed})")
         final_frame = output_root / f"frame_{success_count:02d}_seed_{seed}.png"
         final_array = output_root / f"frame_{success_count:02d}_seed_{seed}.npy"
         if npy_source.exists():
@@ -244,21 +314,24 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
         time.sleep(inter_attempt_delay)
 
     if success_count < num_examples:
+        _log_to_file(scenic_log_path, f"[CARLA] Failed: {success_count}/{num_examples} samples after {attempts} attempts, {carla_restarts} CARLA restarts", "ERROR")
         out_queue.put(
             {
                 "task_id": task_id,
                 "type": "error",
                 "message": (
-                    f"Captured frames for {success_count} runs after {attempts} attempts; "
-                    f"required {num_examples}."
+                    f"Captured frames for {success_count} runs after {attempts} attempts "
+                    f"and {carla_restarts} CARLA restarts; required {num_examples}."
                 ),
             }
         )
     else:
+        _log_to_file(scenic_log_path, f"[CARLA] Success: {success_count}/{num_examples} samples in {attempts} attempts, {carla_restarts} CARLA restart(s)")
         out_queue.put(
             {
                 "task_id": task_id,
                 "type": "done",
                 "frames": success_count,
+                "carla_restarts": carla_restarts,
             }
         )

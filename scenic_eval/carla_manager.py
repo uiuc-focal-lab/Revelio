@@ -2,6 +2,8 @@ import shlex
 import subprocess
 import time
 
+import carla
+
 
 def _run(cmd: str, sudo: bool = False):
     prefix = "sudo " if sudo else ""
@@ -30,16 +32,16 @@ def fetch_carla_logs(name: str, tail: int = 200) -> str:
     return _docker_logs(name, tail=tail)
 
 
-def ensure_carla_running(
+def restart_carla(
     name: str,
     image: str,
     rpc_port: int,
     gpu_device: int = 0,
     *,
     timeout_seconds: float = 60.0,
-    force_restart: bool = True,
 ) -> None:
-    if force_restart and _container_exists(name):
+    """Kill any existing CARLA container and start a fresh one."""
+    if _container_exists(name):
         _docker(f"docker rm -f {shlex.quote(name)} >/dev/null 2>&1 || true")
 
     run_cmd = (
@@ -57,11 +59,26 @@ def ensure_carla_running(
     while time.time() < deadline:
         p = _run(f"ss -ntlp | grep {rpc_port} || true")
         if p.stdout.strip():
-            return
+            break
         time.sleep(0.5)
+    else:
+        logs = _docker_logs(name)
+        _docker(f"docker rm -f {shlex.quote(name)} >/dev/null 2>&1 || true")
+        raise RuntimeError(
+            "CARLA did not open RPC port in time. Recent logs:\n" + (logs or "<no output>")
+        )
+
+    for _ in range(15):
+        try:
+            client = carla.Client("127.0.0.1", rpc_port)
+            client.set_timeout(2.0)
+            client.get_world()
+            return
+        except Exception:
+            time.sleep(2)
 
     logs = _docker_logs(name)
     _docker(f"docker rm -f {shlex.quote(name)} >/dev/null 2>&1 || true")
     raise RuntimeError(
-        "CARLA did not open RPC port in time. Recent logs:\n" + (logs or "<no output>")
+        "CARLA not ready after 15 attempts. Recent logs:\n" + (logs or "<no output>")
     )

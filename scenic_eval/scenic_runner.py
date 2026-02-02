@@ -3,9 +3,12 @@ import subprocess
 from typing import List, Tuple
 
 
-def _build_cmd(scenic_path: str, seconds: int, seed: int) -> List[str]:
+from typing import Optional
+
+
+def _build_cmd(scenic_path: str, seconds: int, seed: Optional[int] = None) -> List[str]:
     sim_time = max(1, int(round(seconds)))
-    return [
+    cmd = [
         "scenic",
         scenic_path,
         "--simulate",
@@ -16,16 +19,17 @@ def _build_cmd(scenic_path: str, seconds: int, seed: int) -> List[str]:
         "0",
         "--time",
         str(sim_time),
-        "--seed",
-        str(seed),
         "--2d",
     ]
+    if seed is not None:
+        cmd.extend(["--seed", str(seed)])
+    return cmd
 
 
 def start_scenic_process(
     scenic_path: str,
     seconds: int,
-    seed: int,
+    seed: Optional[int] = None,
     rpc_port: int = 2000,
     rpc_host: str = "127.0.0.1",
 ) -> subprocess.Popen:

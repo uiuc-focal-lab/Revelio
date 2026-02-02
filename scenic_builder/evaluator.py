@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, Dict, List, TYPE_CHECKING
 from urllib import error as urllib_error, request as urllib_request
 
@@ -29,12 +30,33 @@ class Evaluator:
 
     def evaluate(self, request: EvalRequest) -> StepResult:
         """Evaluate all proposals in the request."""
+        eval_start = time.time()
         results = []
-        for proposal in request.proposals:
+        for i, proposal in enumerate(request.proposals):
+            prop_start = time.time()
             result = self._evaluate_single(proposal, request.n_samples)
+            prop_time = time.time() - prop_start
             results.append(result)
+
+            # Log proposal timing
+            status = "OK" if not result.server_error and not result.all_parse_errors else "FAIL"
+            concepts_str = ",".join(proposal.concept_ids[:3])
+            if len(proposal.concept_ids) > 3:
+                concepts_str += f"...+{len(proposal.concept_ids)-3}"
+            logger.info(
+                f"[EVAL] proposal {i+1}/{len(request.proposals)} {status}: "
+                f"time={prop_time:.1f}s, n_samples={request.n_samples}, "
+                f"failure={result.mean_failure:.0%}, concepts=[{concepts_str}]"
+            )
+
             if not result.server_error and not result.all_parse_errors:
                 self._update_knowledge_bank(result)
+
+        total_time = time.time() - eval_start
+        logger.info(
+            f"[EVAL] batch complete: {len(results)} proposals in {total_time:.1f}s "
+            f"({total_time/len(results):.1f}s/proposal)"
+        )
         return StepResult(proposal_results=results)
 
     def _evaluate_single(self, proposal: SceneProposal, n_samples: int) -> ProposalResult:
@@ -50,9 +72,13 @@ class Evaluator:
             )
 
         try:
+            # Build prompt with context from prompt_snippets (e.g., "You are driving an ambulance")
+            full_prompt = self._build_prompt_with_context(proposal)
             response = self._call_server(
-                artifact, proposal.question, proposal.expected_answer,
+                artifact, full_prompt, proposal.expected_answer,
+                proposal.expected_answer_option,
                 n_samples, self._build_concept_statements(proposal),
+                proposal.concept_ids,
             )
         except Exception as e:
             return ProposalResult(
@@ -75,21 +101,43 @@ class Evaluator:
                     })
         return statements
 
+    def _collect_prompt_snippets(self, proposal: SceneProposal) -> List[str]:
+        """Collect prompt snippets from all concepts in the proposal."""
+        snippets = []
+        for concept in proposal.concept_map.values():
+            if hasattr(concept, "prompt_snippets"):
+                snippets.extend(concept.prompt_snippets())
+        return snippets
+
+    def _build_prompt_with_context(self, proposal: SceneProposal) -> str:
+        """Build the full prompt with context from prompt_snippets."""
+        snippets = self._collect_prompt_snippets(proposal)
+        if snippets:
+            context = " ".join(snippets)
+            return f"{context}\n\n{proposal.question}"
+        return proposal.question
+
     def _call_server(self, artifact: str, question: str, expected: str,
-                     n_samples: int, concept_statements: List[Dict]) -> Dict[str, Any]:
+                     expected_option: str,
+                     n_samples: int, concept_statements: List[Dict],
+                     concept_ids: List[str]) -> Dict[str, Any]:
         """Call the evaluation server."""
         backend = self.server_config.backend
-        eval_mode = "scenic" if backend == "carla" else "tabletop"
+        eval_mode = "scenic" if backend == "carla" else "image_gen"
 
         payload = {
             "eval_mode": eval_mode,
             "prompt": question,
             "expected_answer": expected,
+            "expected_answer_option": expected_option,
             "n_samples": n_samples,
             "llm_name": self.server_config.llm_name,
+            "quantization": self.server_config.vlm_quantization,
+            "thinking_level": self.server_config.thinking_level,
             "output_root": self.server_config.output_root,
             "scene_description": artifact,
             "concept_statements": concept_statements or None,
+            "concept_ids": concept_ids,
         }
 
         if backend == "image_generator":
@@ -107,12 +155,20 @@ class Evaluator:
             method="POST",
         )
 
+        server_start = time.time()
         try:
             with urllib_request.urlopen(req, timeout=600.0) as resp:
-                return json.loads(resp.read().decode("utf-8") or "{}")
+                result = json.loads(resp.read().decode("utf-8") or "{}")
+                server_time = time.time() - server_start
+                logger.info(f"[SERVER] request complete: time={server_time:.1f}s, n_samples={n_samples}")
+                return result
         except urllib_error.HTTPError as e:
+            server_time = time.time() - server_start
+            logger.error(f"[SERVER] HTTP error after {server_time:.1f}s: {e.code}")
             raise RuntimeError(f"Server HTTP {e.code}: {e.read().decode()}")
         except urllib_error.URLError as e:
+            server_time = time.time() - server_start
+            logger.error(f"[SERVER] URL error after {server_time:.1f}s: {e.reason}")
             raise RuntimeError(f"Server unreachable: {e.reason}")
 
     def _aggregate_results(self, proposal: SceneProposal, response: Dict[str, Any]) -> ProposalResult:
@@ -165,7 +221,9 @@ class MockEvaluator(Evaluator):
     """Mock evaluator for testing without a server."""
 
     def _call_server(self, artifact: str, question: str, expected: str,
-                     n_samples: int, concept_statements: List[Dict]) -> Dict[str, Any]:
+                     expected_option: str,
+                     n_samples: int, concept_statements: List[Dict],
+                     concept_ids: List[str]) -> Dict[str, Any]:
         import random
         details = [{"response_contains_expected": random.random() > 0.3, "parse_error": False, "seed": i}
                    for i in range(n_samples)]

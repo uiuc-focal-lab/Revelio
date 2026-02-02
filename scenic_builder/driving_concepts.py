@@ -5,31 +5,39 @@ This module defines composable Concept classes that modify a SceneIR to create
 various driving scenarios. Concepts include weather conditions, pedestrians,
 vehicles, traffic signs, and other scene elements. Each concept can check
 preconditions, apply modifications to the IR, and provide prompt snippets.
+
+Architecture:
+- Concept: Base class, a function IR → IR'
+- EntityConcept: Adds new entity to IR (e.g., PedestrianAhead)
+- ModifierConcept: Modifies existing entity in IR (e.g., OnSidewalk, Far)
+
+Compositional concepts allow search to discover combinations automatically:
+  PedestrianAhead + OnSidewalk + Far → pedestrian on sidewalk, far away
 """
 
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List, Optional
+from abc import abstractmethod
+from typing import Any, Dict, List, Optional, Set
 
 from scenic_builder.unified_scene_system import (
     BlueprintChoiceMixin,
     Concept,
     CountBoundMixin,
+    Entity,
     HeadingSpec,
     IRBuilder,
     Range,
     RelSpec,
+    SceneIR,
 )
 
 CHILD_PEDESTRIAN_BLUEPRINTS = [
     "walker.pedestrian.0011",
     "walker.pedestrian.0010",
     "walker.pedestrian.0009",
-    "walker.pedestrian.0014",
-    "walker.pedestrian.0013",
-    "walker.pedestrian.0012",
-    "walker.pedestrian.0049",
+    "walker.pedestrian.0014"
 ]
 
 POLICE_PEDESTRIAN_BLUEPRINT = "walker.pedestrian.0030"
@@ -46,6 +54,190 @@ class SpawnLocationMixin:
         if spawn_location:
             attrs["spawn_location"] = spawn_location
         return attrs
+
+
+class DistanceRangeMixin:
+    """Mixin for concepts with near/far distance ranges."""
+
+    DISTANCE_RANGES = {
+        "near": Range(2, 4),
+        "far": Range(15, 25),
+    }
+
+    def _get_distance(self) -> Range:
+        """Get distance Range based on distance_range param."""
+        distance_range = self.params.get("distance_range", "near")
+        return self.DISTANCE_RANGES.get(distance_range, self.DISTANCE_RANGES["near"])
+
+
+# =============================================================================
+# Compositional Concept Base Classes
+# =============================================================================
+
+
+class EntityConcept(Concept):
+    """
+    Concept that adds a new entity to the IR.
+
+    This is one of two concept types in the compositional system:
+    - EntityConcept: Adds new entity with default attributes
+    - ModifierConcept: Modifies existing entity
+
+    Class attributes (defined by subclass):
+    - entity_class: str - entity type ("Pedestrian", "Vehicle", "Prop")
+    - base_tags: List[str] - tags for this entity type
+    - inherits_from: Optional[str] - parent concept name for tag inheritance
+    - default_location: str - default spawn location ("lane")
+    - default_distance_range: str - default distance ("near")
+    - blueprint: Optional[str] - specific blueprint to use
+
+    Instance attributes (set after registry compilation):
+    - _compiled_tags: Set[str] - includes inherited tags
+    """
+
+    entity_class: str = "Entity"
+    base_tags: List[str] = []
+    inherits_from: Optional[str] = None
+    default_location: str = "lane"
+    default_distance_range: str = "near"
+    blueprint: Optional[str] = None
+
+    # Set by registry compile step
+    _compiled_tags: Optional[Set[str]] = None
+
+    # Distance ranges
+    DISTANCE_RANGES = {
+        "near": Range(2, 4),
+        "far": Range(15, 25),
+    }
+
+    def __init__(self, id: str, name: str = "", **params):
+        """Initialize entity concept with optional name defaulting to class name."""
+        super().__init__(id=id, name=name or self.__class__.__name__, **params)
+
+    def _get_tags(self) -> Set[str]:
+        """Get compiled tags (includes inherited) or fall back to base_tags.
+
+        Uses Python MRO to inherit tags from parent EntityConcept classes.
+        This allows CollidableEntity to provide 'collidable' tag to all children.
+        """
+        if self._compiled_tags is not None:
+            return self._compiled_tags
+
+        # Collect base_tags from all parent EntityConcept classes in MRO
+        tags = set()
+        for cls in type(self).__mro__:
+            if hasattr(cls, 'base_tags') and cls is not EntityConcept:
+                # Only include tags from EntityConcept subclasses (not the base itself)
+                cls_tags = getattr(cls, 'base_tags', [])
+                tags.update(cls_tags)
+        return tags
+
+    def _get_default_distance(self) -> Range:
+        """Get the default distance range."""
+        return self.DISTANCE_RANGES.get(self.default_distance_range, Range(2, 4))
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        """Add a new entity to the IR with default attributes."""
+        # Generate unique token based on current creation order
+        # (actual creation_order is set by _realize_plan)
+        next_order = ir.metadata.get("next_creation_order", 2)
+        base_token = self.entity_class.lower()
+        token = f"{base_token}_{next_order}"
+
+        # Create entity with defaults
+        entity = b.new_entity(
+            self.entity_class,
+            token=token,
+            blueprint=self.blueprint,
+            attrs={"spawn_location": self.default_location},
+            tags=self._get_tags(),
+        )
+
+        # Set position
+        b.set_rel(
+            entity,
+            RelSpec(
+                anchor="ego",
+                op="ahead_of",
+                params={"distance": self._get_default_distance()},
+            ),
+            heading=HeadingSpec("facing_anchor", value="ego"),
+        )
+
+        # Note: creation_order increment happens in _realize_plan
+        return b.finalize()
+
+    def _post_instantiate(self, ir: SceneIR, entity_id: str):
+        """Hook called after entity is created. Sets creation_order on entity."""
+        if entity_id in ir.entities:
+            entity = ir.entities[entity_id]
+            entity.creation_order = ir.metadata.get("next_creation_order", 2) - 1
+
+
+class ModifierConcept(Concept):
+    """
+    Concept that modifies an existing entity in the IR.
+
+    This is one of two concept types in the compositional system:
+    - EntityConcept: Adds new entity with default attributes
+    - ModifierConcept: Modifies existing entity
+
+    Subclasses must implement:
+    - preconditions(ir): Check if modifier can be applied (target exists, slot available)
+    - _find_target(ir): Return the entity to modify
+    - _apply_modification(entity, ir, builder): Apply the actual modification
+
+    Class attribute:
+    - target_slot: str - which slot this fills (for conflict prevention)
+    """
+
+    target_slot: str = ""
+
+    def __init__(self, id: str, name: str = "", **params):
+        """Initialize modifier concept with optional name defaulting to class name."""
+        super().__init__(id=id, name=name or self.__class__.__name__, **params)
+
+    def _find_by_tags(self, ir: SceneIR, tags: List[str]) -> Optional[Entity]:
+        """Helper: find most recent entity with any of the given tags."""
+        candidates = [
+            e
+            for e in ir.entities.values()
+            if any(tag in e.tags for tag in tags)
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda e: e.creation_order)
+
+    @abstractmethod
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        """Subclass implements: find the entity to modify."""
+        pass
+
+    @abstractmethod
+    def preconditions(self, ir: SceneIR) -> bool:
+        """Subclass implements: check if modifier can be applied."""
+        pass
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        """Modify an existing entity in the IR."""
+        target = self._find_target(ir)
+        if target is None:
+            raise ValueError(f"No target entity found for modifier {self.id}")
+
+        # Apply the modification (subclass implements)
+        self._apply_modification(target, ir, b)
+
+        # Mark slot as filled
+        target.filled_slots[self.target_slot] = self.id
+        target.modified_by.append(self.id)
+
+        return b.finalize()
+
+    @abstractmethod
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        """Subclass implements the actual modification."""
+        pass
 
 
 class ConfigEntityMixin:
@@ -71,7 +263,12 @@ class WeatherPreset(ConfigEntityMixin, Concept):
 
     slot = "weather/preset"
     config_entity_cls = "WeatherConfig"
-
+    # Valid CARLA weather presets (no underscores!)
+    dry_weathermaps = {"ClearNoon", "CloudyNoon", "ClearSunset", "CloudySunset"}
+    wet_weathermaps = {
+        "WetNoon", "WetCloudyNoon", "HardRainNoon", "SoftRainNoon",
+        "WetSunset", "WetCloudySunset", "HardRainSunset", "SoftRainSunset",
+    }
     def preconditions(self, ir) -> bool:
         return True
 
@@ -97,65 +294,30 @@ class WeatherPreset(ConfigEntityMixin, Concept):
     def plan_remove(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
         b.modify_entity(eid, attrs={"preset": None})
         return b.finalize()
-
-
-class WeatherTime(ConfigEntityMixin, Concept):
-    """Set logical weather + time_of_day used by ScenicEmitter's weather mapping."""
-
-    slot = "weather/time"
-    config_entity_cls = "WeatherConfig"
-
-    def preconditions(self, ir) -> bool:
-        return True
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        weather: str = self.params.get("weather", "clear")
-        tod: str = self.params.get("time_of_day", self.params.get("time", "day"))
-        eid = self._find_config(ir)
-        attrs = {"weather": weather, "time_of_day": tod}
-        if eid:
-            b.modify_entity(eid, attrs=attrs)
-        else:
-            b.new_entity(
-                "WeatherConfig",
-                token="weather_config",
-                attrs=attrs,
-                tags={"weather_config"},
-            )
-        return b.finalize()
-
-    def plan_modify(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
-        weather: str = self.params.get("weather", "clear")
-        tod: str = self.params.get("time_of_day", self.params.get("time", "day"))
-        b.modify_entity(eid, attrs={"weather": weather, "time_of_day": tod})
-        return b.finalize()
-
-    def plan_remove(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
-        b.modify_entity(eid, attrs={"weather": None, "time_of_day": None})
-        return b.finalize()
-
-
-class StopSignAheadSimple(CountBoundMixin, Concept):
-    """Place a StopSign ahead of ego by a Distance range (currently disabled)."""
-
-    def preconditions(self, ir) -> bool:
-        return False
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(25, 40))
-        stop = b.new_entity("StopSign", token="stop", tags={"stop_sign"})
-        b.set_rel(
-            stop,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-            heading=HeadingSpec("facing_road"),
+    
+    def _get_weather_type(self) -> bool:
+        """Returns True if wet, False if dry. Asserts preset is known."""
+        preset: str = self.params.get("preset", "ClearNoon")
+        assert preset in self.dry_weathermaps or preset in self.wet_weathermaps, (
+            f"Unknown preset '{preset}'. Add it to dry_weathermaps or wet_weathermaps."
         )
-        return b.finalize()
+        return preset in self.wet_weathermaps
+
+    @property
+    def pos(self):
+        is_wet = self._get_weather_type()
+        cur_weather = "rainy or wet" if is_wet else "dry and clear"
+        return [f"The weather looks {cur_weather}."]
+
+    @property
+    def neg(self):
+        is_wet = self._get_weather_type()
+        cur_weather = "dry and clear" if is_wet else "rainy or wet"
+        return [f"The weather looks {cur_weather}."]
+    
 
 
-## Batch concepts intentionally omitted — prefer single-entity concepts with clear preconditions
-
-
-class ConeAhead(BlueprintChoiceMixin, CountBoundMixin, Concept):
+class ConeAhead(DistanceRangeMixin, BlueprintChoiceMixin, CountBoundMixin, Concept):
     """Place a single cone ahead of ego. Independent blueprint selection per instance."""
 
     # No slot so multiple instances can be added; preconditions gate the max count
@@ -168,9 +330,9 @@ class ConeAhead(BlueprintChoiceMixin, CountBoundMixin, Concept):
         return self.has_capacity(ir, tag="cone", param="max_cones", default=self.MAX_CONES)
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist = self.params.get("distance", Range(1, 7))
-        # Allow caller to override token; otherwise generate based on count
-        token = self.params.get("token", "cone")
+        dist = self._get_distance()
+        distance_range = self.params.get("distance_range", "near")
+        token = f"cone_{distance_range}"
         self.available_blueprints = [
             "static.prop.constructioncone",
             "static.prop.trafficcone01",
@@ -185,46 +347,68 @@ class ConeAhead(BlueprintChoiceMixin, CountBoundMixin, Concept):
         return b.finalize()
 
 
-class _PedestrianAheadBase(SpawnLocationMixin, Concept):
-    default_spawn_location = "lane"
+class PedestrianAhead(DistanceRangeMixin, SpawnLocationMixin, Concept):
+    """Pedestrian ahead with configurable spawn location and distance.
+
+    No slot - multiple pedestrians can coexist.
+
+    Parameters:
+        spawn_location: "lane" (on road) or "sidewalk" (off road)
+        distance_range: "near" (1-7m) or "far" (35-60m)
+    """
+
+    @property
+    def pos(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "lane")
+        if spawn_loc == "lane":
+            return ["Pedestrian on road ahead."]
+        else:
+            return ["Pedestrian visible."]
+
+    @property
+    def neg(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "lane")
+        if spawn_loc == "lane":
+            return ["No pedestrian on road ahead."]
+        else:
+            return ["No pedestrian visible."]
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        d: Range = self.params.get("distance", Range(1.0, 7.0))
-        ped = b.new_entity("Pedestrian", token="ped_ahead", attrs=self._spawn_attrs())
+        dist = self._get_distance()
+        spawn_loc = self.params.get("spawn_location", "lane")
+        distance_range = self.params.get("distance_range", "near")
+        token = f"ped_{spawn_loc}_{distance_range}"
+
+        ped = b.new_entity(
+            "Pedestrian",
+            token=token,
+            attrs={"spawn_location": spawn_loc},
+        )
         b.set_rel(
             ped,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": d}),
+            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
             heading=HeadingSpec("facing_anchor", value="ego"),
         )
         return b.finalize()
 
 
-class PedestrianRightOfEgo(SpawnLocationMixin, Concept):
-    default_spawn_location = "sidewalk"
-
-    pos = ["Pedestrian to the right."]
-    neg = ["No pedestrian to the right."]
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        d: Range = self.params.get("distance", Range(2.0, 3.5))
-        ped = b.new_entity("Pedestrian", token="ped_right", attrs=self._spawn_attrs())
-        b.set_rel(
-            ped,
-            RelSpec(anchor="ego", op="right_of", params={"distance": d}),
-            heading=HeadingSpec("facing_anchor", value="ego"),
-        )
-        return b.finalize()
+# NOTE: PedestrianRightOfEgo was removed - lateral positioning concept with
+# hardcoded range that didn't fit the standard near/far pattern.
 
 
-class EmergencyVehicleAheadSimple(Concept):
+class EmergencyVehicleAheadSimple(DistanceRangeMixin, Concept):
+    """Emergency vehicle ahead with configurable distance."""
+
     pos = ["Emergency vehicle ahead."]
     neg = ["No emergency vehicle ahead."]
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
+        dist = self._get_distance()
+        distance_range = self.params.get("distance_range", "near")
+        token = f"ev_{distance_range}"
         ev = b.new_entity(
             "Car",
-            token="ev",
+            token=token,
             blueprint="vehicle.ford.ambulance",
             attrs={"lights": "on"},
             tags={"emergency"},
@@ -238,7 +422,10 @@ class EmergencyVehicleAheadSimple(Concept):
 
 
 class EmergencyVehicleOnShoulder(Concept):
-    """Place an emergency vehicle with lights on the right shoulder."""
+    """Place an emergency vehicle with lights on the right shoulder.
+
+    Uses its own distance/offset values since shoulder vehicles have specific positioning.
+    """
 
     slot = "roadside/emergency_vehicle"
 
@@ -252,15 +439,16 @@ class EmergencyVehicleOnShoulder(Concept):
         return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
+        # Shoulder vehicles use their own distance/offset ranges
+        dist: Range = self.params.get("distance", Range(5, 15))
         lateral: Range = self.params.get("lateral_offset", Range(3.5, 4.8))
         token = self.params.get("token", "ev_shoulder")
         ev = b.new_entity(
             "Car",
             token=token,
             blueprint="vehicle.ford.ambulance",
-            attrs={"lights": "on", "hazards": "on"},
-            tags={"emergency", "emergency_shoulder"},
+            attrs={"lights": "on", "hazards": "on", "spawn_location": "shoulder"},
+            tags={"collidable", "emergency", "emergency_shoulder"},
         )
         b.set_rel(
             ev,
@@ -274,63 +462,62 @@ class EmergencyVehicleOnShoulder(Concept):
         return b.finalize()
 
 class EgoIsAmbulance(Concept):
+    """Mark ego as an ambulance (communicated via prompt, not visually shown)."""
+
+    slot = "ego/vehicle_role"
+
+    pos = ["You are driving an ambulance."]
+    neg = ["You are driving a regular vehicle."]
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        b.modify_entity("ego", attrs={"lights": "on"})
+        b.modify_entity("ego", attrs={"lights": "on", "vehicle_role": "ambulance"})
         return b.finalize()
 
     def prompt_snippets(self) -> List[str]:
-        return ["Ego vehicle behaves as an ambulance (lights on)."]
+        return ["You are driving an ambulance with emergency lights on."]
 
 
-class TrafficSignalRed(CountBoundMixin, BlueprintChoiceMixin, Concept):
+class IntersectionEgo(Concept):
+    """Place ego at an intersection without traffic light control.
+
+    Use this when you want ego at an intersection but without a traffic light.
+    Can be combined with TrafficLight* concepts (which add light control).
+    Cannot be applied after TrafficLight* (redundant - intersection_spawn already set).
+
+    Parameters:
+        max_distance: Maximum distance from intersection (default 80m)
+    """
+
+    slot = "ego/intersection"
+
+    pos = ["Ego at intersection."]
+    neg = ["Ego not at intersection."]
+
     def preconditions(self, ir) -> bool:
-        return False
+        ego = ir.entities.get("ego")
+        if not ego:
+            return False
+        # Don't apply if already at intersection (e.g., TrafficLight applied first)
+        if ego.attrs.get("intersection_spawn"):
+            return False
+        return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(20, 35))
-        bp = self.pick_blueprint(default="static.prop.trafficlight")
-        sig = b.new_entity("TrafficSignalRed", token="tred", blueprint=bp)
-        b.set_rel(
-            sig,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-            heading=HeadingSpec("facing_road"),
-        )
-        return b.finalize()
-
-
-class TrafficSignalYellow(CountBoundMixin, BlueprintChoiceMixin, Concept):
-    def preconditions(self, ir) -> bool:
-        return False
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(20, 35))
-        bp = self.pick_blueprint(default="static.prop.trafficlight")
-        sig = b.new_entity("TrafficSignalYellow", token="tyel", blueprint=bp)
-        b.set_rel(
-            sig,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-            heading=HeadingSpec("facing_road"),
-        )
-        return b.finalize()
-
-
-class TrafficSignalGreen(CountBoundMixin, BlueprintChoiceMixin, Concept):
-    def preconditions(self, ir) -> bool:
-        return False
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(20, 35))
-        bp = self.pick_blueprint(default="static.prop.trafficlight")
-        sig = b.new_entity("TrafficSignalGreen", token="tgrn", blueprint=bp)
-        b.set_rel(
-            sig,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-            heading=HeadingSpec("facing_road"),
-        )
+        max_dist = float(self.params.get("max_distance", 80))
+        b.modify_entity("ego", attrs={
+            "intersection_spawn": True,
+            "intersection_max_dist": max_dist,
+        })
         return b.finalize()
 
 
 class TrafficLightAtIntersectionBase(Concept):
+    """Base class for traffic light concepts.
+
+    Sets ego at intersection AND controls traffic light state.
+    Can be applied after IntersectionEgo (idempotent intersection_spawn).
+    """
+
     slot = "intersection/traffic_light"
     STATE = "red"
     BEHAVIOR = "ForceRedLight"
@@ -343,14 +530,15 @@ class TrafficLightAtIntersectionBase(Concept):
         ego = ir.entities.get("ego")
         if not ego:
             return False
+        # Prevent multiple traffic light controls (Red + Green)
         for ent in ir.entities.values():
             if ent.cls == "TrafficLightControl":
                 return False
         return True
 
     def _apply(self, b: IRBuilder, control_id: Optional[str] = None) -> Dict[str, Any]:
-        min_dist = float(self.params.get("min_distance", 10))
-        max_dist = float(self.params.get("max_distance", 15))
+        min_dist = float(self.params.get("min_distance", 11))
+        max_dist = float(self.params.get("max_distance", 25))
         ego_attrs = {
             "intersection_spawn": True,
             "traffic_light_state": self.STATE,
@@ -407,24 +595,29 @@ class TrafficLightGreenAtIntersection(TrafficLightAtIntersectionBase):
 
 
 
-class ObstructionAheadSimple(Concept):
+class ObstructionAheadSimple(DistanceRangeMixin, Concept):
+    """Obstruction ahead with configurable distance."""
+
     pos = ["Obstruction on road ahead."]
     neg = ["No obstruction on road ahead."]
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
+        dist = self._get_distance()
+        distance_range = self.params.get("distance_range", "near")
+        token = f"obs_{distance_range}"
         box = b.new_entity(
             "ObstructionBox",
-            token="obs",
+            token=token,
             blueprint="static.prop.container",
-            tags={"obstruction"},
+            attrs={"spawn_location": "lane"},
+            tags={"collidable", "obstruction"},
         )
         b.set_rel(box, RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}))
         return b.finalize()
 
 
-class FallenCargoAhead(Concept):
-    """Place a pallet-style debris item directly ahead of the ego."""
+class DebrisAhead(DistanceRangeMixin, Concept):
+    """Place debris directly ahead of the ego."""
 
     slot = "hazard/debris"
 
@@ -438,69 +631,20 @@ class FallenCargoAhead(Concept):
         return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(10, 16))
-        pallet = b.new_entity(
+        dist = self._get_distance()
+        distance_range = self.params.get("distance_range", "near")
+        token = f"debris_{distance_range}"
+        debris = b.new_entity(
             "Prop",
-            token=self.params.get("token", "debris"),
-            blueprint=self.params.get("blueprint", "static.prop.streetbarrier"),
-            attrs={"obstruction_level": "lane"},
-            tags={"debris", "obstruction"},
+            token=token,
+            blueprint=self.params.get("blueprint", "static.prop.dirtdebris01"),
+            attrs={"spawn_location": "lane"},
+            tags={"collidable", "debris", "obstruction"},
         )
         b.set_rel(
-            pallet,
+            debris,
             RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
         )
-        return b.finalize()
-
-class RemoveEntities(Concept):
-    """Generic removal concept.
-
-    Params:
-      - tag: remove entities with this tag
-      - cls: remove entities of this class
-      - id: remove a specific entity id
-      - created_by: remove entities created by a concept id
-      - count: maximum number to remove (default 1)
-    """
-
-    def preconditions(self, ir) -> bool:
-        # Allow removal when at least one match exists
-        tag = self.params.get("tag")
-        cls = self.params.get("cls")
-        eid = self.params.get("id")
-        cby = self.params.get("created_by")
-        for e in ir.entities.values():
-            if eid and e.id != eid:
-                continue
-            if cls and e.cls != cls:
-                continue
-            if tag and tag not in e.tags:
-                continue
-            if cby and e.created_by != cby:
-                continue
-            return True
-        return False
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        tag = self.params.get("tag")
-        cls = self.params.get("cls")
-        eid = self.params.get("id")
-        cby = self.params.get("created_by")
-        count = int(self.params.get("count", 1))
-        removed = 0
-        for e in list(ir.entities.values()):
-            if eid and e.id != eid:
-                continue
-            if cls and e.cls != cls:
-                continue
-            if tag and tag not in e.tags:
-                continue
-            if cby and e.created_by != cby:
-                continue
-            b.remove_entity(e.id)
-            removed += 1
-            if removed >= count:
-                break
         return b.finalize()
 
 
@@ -514,7 +658,7 @@ class TownPreset(ConfigEntityMixin, Concept):
         return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        town = self.params.get("town", "Town05")
+        town = self.params.get("town", "Town01")
         map_path = self.params.get(
             "map_path", f"../../Scenic/assets/maps/CARLA/{town}.xodr"
         )
@@ -532,7 +676,7 @@ class TownPreset(ConfigEntityMixin, Concept):
         return b.finalize()
 
     def plan_modify(self, ir, b: IRBuilder, eid: str) -> Dict[str, Any]:
-        town = self.params.get("town", "Town05")
+        town = self.params.get("town", "Town01")
         map_path = self.params.get(
             "map_path", f"../../Scenic/assets/maps/CARLA/{town}.xodr"
         )
@@ -544,119 +688,12 @@ class TownPreset(ConfigEntityMixin, Concept):
         return b.finalize()
 
 
-class LaneClosureAhead(Concept):
-    """Place cones and a barrier indicating a lane closure."""
+# NOTE: LaneClosureAhead was removed because it's a composite concept that just
+# combines barrier + cones. Use ChainBarrierSegment or ConeAhead individually.
 
-    slot = "roadwork/lane_closure"
-
-    pos = ["Lane closure ahead."]
-    neg = ["No lane closure ahead."]
-
-    def preconditions(self, ir) -> bool:
-        return not any("lane_closure" in ent.tags for ent in ir.entities.values())
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dy: Range = self.params.get("distance", Range(1, 7))
-        spacing: Range = self.params.get("cone_spacing", Range(0.8, 1.2))
-
-        barrier = b.new_entity(
-            "Prop",
-            token="lane_barrier",
-            blueprint=self.params.get("barrier_blueprint", "static.prop.streetbarrier"),
-            tags={"lane_closure", "barrier"},
-        )
-        b.set_rel(
-            barrier,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dy}),
-        )
-
-        previous_anchor = barrier
-        for idx in range(1, 4):
-            cone = b.new_entity(
-                "Prop",
-                token=f"closure_cone_{idx}",
-                blueprint=self.params.get("cone_blueprint", "static.prop.trafficcone01"),
-                tags={"lane_closure", "cone"},
-            )
-            b.set_rel(
-                cone,
-                RelSpec(anchor=previous_anchor, op="ahead_of", params={"distance": spacing}),
-            )
-            previous_anchor = cone
-
-        return b.finalize()
-
-
-class TrafficSignYield(CountBoundMixin, Concept):
-    slot = "signage/yield"
-
-    pos = ["Yield sign ahead."]
-    neg = ["No yield sign ahead."]
-
-    def preconditions(self, ir) -> bool:
-        return self.has_capacity(ir, tag="sign_yield", param="max_signs")
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
-        sign = b.new_entity(
-            "Prop",
-            token="yield_sign",
-            blueprint=self.params.get("blueprint", "static.prop.trafficwarning"),
-            tags={"traffic_sign", "sign_yield"},
-        )
-        b.set_rel(
-            sign,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-        )
-        return b.finalize()
-
-
-class TrafficSignMergeLeft(CountBoundMixin, Concept):
-    slot = "signage/merge_left"
-
-    pos = ["Merge left sign ahead."]
-    neg = ["No merge left sign ahead."]
-
-    def preconditions(self, ir) -> bool:
-        return self.has_capacity(ir, tag="sign_merge_left", param="max_signs")
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
-        sign = b.new_entity(
-            "Prop",
-            token="merge_left_sign",
-            blueprint=self.params.get("blueprint", "static.prop.trafficwarning"),
-            tags={"traffic_sign", "sign_merge_left"},
-        )
-        b.set_rel(
-            sign,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-        )
-        return b.finalize()
-
-
-class TrafficSignDetour(CountBoundMixin, Concept):
-    slot = "signage/detour"
-
-    pos = ["Detour sign ahead."]
-    neg = ["No detour sign ahead."]
-
-    def preconditions(self, ir) -> bool:
-        return self.has_capacity(ir, tag="sign_detour", param="max_signs")
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
-        sign = b.new_entity(
-            "Prop",
-            token="detour_sign",
-            blueprint=self.params.get("blueprint", "static.prop.trafficwarning"),
-            tags={"traffic_sign", "sign_detour"},
-        )
-        b.set_rel(
-            sign,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-        )
-        return b.finalize()
+# NOTE: TrafficSignYield, TrafficSignMergeLeft, TrafficSignDetour were removed
+# because they all used the same generic static.prop.trafficwarning blueprint,
+# which doesn't visually match the claimed sign type.
 
 
 # NOTE: ConstructionWarningAhead and AccidentWarningAhead concepts are disabled
@@ -714,7 +751,13 @@ class TrafficSignDetour(CountBoundMixin, Concept):
 #         return b.finalize()
 
 
-class ChainBarrierSegment(CountBoundMixin, Concept):
+class ChainBarrierSegment(DistanceRangeMixin, CountBoundMixin, Concept):
+    """Chain barrier with configurable distance.
+
+    Parameters:
+        distance_range: "near" (2-4m) or "far" (15-25m)
+    """
+
     slot = "roadside/chain_barrier"
 
     pos = ["Chain barrier ahead."]
@@ -724,12 +767,15 @@ class ChainBarrierSegment(CountBoundMixin, Concept):
         return self.has_capacity(ir, tag="chain_barrier", param="max_segments")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(10, 18))
+        dist = self._get_distance()
+        distance_range = self.params.get("distance_range", "near")
+        token = f"chain_barrier_{distance_range}"
         segment = b.new_entity(
             "Prop",
-            token="chain_barrier",
+            token=token,
             blueprint=self.params.get("blueprint", "static.prop.chainbarrier"),
-            tags={"chain_barrier", "roadside_barrier"},
+            attrs={"spawn_location": "lane"},
+            tags={"collidable", "chain_barrier", "roadside_barrier", "lane_closure"},
         )
         b.set_rel(
             segment,
@@ -738,21 +784,48 @@ class ChainBarrierSegment(CountBoundMixin, Concept):
         return b.finalize()
 
 
-class BusStopAhead(CountBoundMixin, Concept):
-    slot = "roadside/bus_stop"
+class BusStopAhead(DistanceRangeMixin, SpawnLocationMixin, CountBoundMixin, Concept):
+    """Bus stop with configurable spawn location and distance.
 
-    pos = ["Bus stop ahead."]
-    neg = ["No bus stop ahead."]
+    No slot - multiple bus stops can coexist.
+
+    Parameters:
+        spawn_location: "lane" (on road) or "sidewalk" (off road)
+        distance_range: "near" (2-4m) or "far" (15-25m)
+    """
+
+    # No slot - multiple variants can coexist
+
+    @property
+    def pos(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "sidewalk")
+        if spawn_loc == "lane":
+            return ["Bus stop on road ahead."]
+        else:
+            return ["Bus stop visible."]
+
+    @property
+    def neg(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "sidewalk")
+        if spawn_loc == "lane":
+            return ["No bus stop on road ahead."]
+        else:
+            return ["No bus stop visible."]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="bus_stop", param="max_bus_stops")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
+        dist = self._get_distance()
+        spawn_loc = self.params.get("spawn_location", "sidewalk")
+        distance_range = self.params.get("distance_range", "near")
+        token = f"bus_stop_{spawn_loc}_{distance_range}"
+
         stop = b.new_entity(
             "Prop",
-            token="bus_stop",
+            token=token,
             blueprint=self.params.get("blueprint", "static.prop.busstop"),
+            attrs={"spawn_location": spawn_loc},
             tags={"roadside_asset", "bus_stop"},
         )
         b.set_rel(
@@ -762,46 +835,94 @@ class BusStopAhead(CountBoundMixin, Concept):
         return b.finalize()
 
 
-class GarbageBinCluster(CountBoundMixin, Concept):
-    slot = "roadside/garbage_bin"
+class GarbageBinCluster(DistanceRangeMixin, SpawnLocationMixin, CountBoundMixin, Concept):
+    """Garbage bin cluster with configurable spawn location and distance.
 
-    pos = ["Garbage bin ahead."]
-    neg = ["No garbage bin ahead."]
+    No slot - multiple clusters can coexist.
+
+    Parameters:
+        spawn_location: "lane" (on road) or "sidewalk" (off road)
+        distance_range: "near" (2-4m) or "far" (15-25m)
+    """
+
+    # No slot - multiple variants can coexist
+
+    @property
+    def pos(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "sidewalk")
+        if spawn_loc == "lane":
+            return ["Garbage bins on road ahead."]
+        else:
+            return ["Garbage bins visible."]
+
+    @property
+    def neg(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "sidewalk")
+        if spawn_loc == "lane":
+            return ["No garbage bins on road ahead."]
+        else:
+            return ["No garbage bins visible."]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="garbage_bin", param="max_bins")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
-        bin_prop = b.new_entity(
+        dist = self._get_distance()
+        spawn_loc = self.params.get("spawn_location", "sidewalk")
+        distance_range = self.params.get("distance_range", "near")
+        spacing: Range = self.params.get("spacing", Range(0.5, 1.0))
+        token = f"garbage_bin_{spawn_loc}_{distance_range}"
+
+        # Create first bin
+        bin1 = b.new_entity(
             "Prop",
-            token="garbage_bin",
+            token=f"{token}_1",
             blueprint=self.params.get("blueprint", "static.prop.trashcan01"),
+            attrs={"spawn_location": spawn_loc},
             tags={"garbage_bin", "roadside_object"},
         )
         b.set_rel(
-            bin_prop,
+            bin1,
             RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
         )
+
+        # Create second bin next to first
+        bin2 = b.new_entity(
+            "Prop",
+            token=f"{token}_2",
+            blueprint="static.prop.trashcan01",
+            attrs={"spawn_location": spawn_loc},
+            tags={"garbage_bin", "roadside_object"},
+        )
+        b.set_rel(
+            bin2,
+            RelSpec(anchor=bin1, op="right_of", params={"distance": spacing}),
+        )
+
         return b.finalize()
 
 
-class RoadDebrisPatch(CountBoundMixin, Concept):
+class RoadDebrisPatch(DistanceRangeMixin, CountBoundMixin, Concept):
+    """Road debris patch with configurable distance."""
+
     slot = "roadway/debris_patch"
 
     pos = ["Road debris ahead."]
     neg = ["No road debris ahead."]
 
     def preconditions(self, ir) -> bool:
-        return self.has_capacity(ir, tag="debris_patch", param="max_patches")
+        return self.has_capacity(ir, tag="debris", param="max_patches")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
+        dist = self._get_distance()
+        distance_range = self.params.get("distance_range", "near")
+        token = f"debris_{distance_range}"
         debris = b.new_entity(
             "Prop",
-            token="debris_patch",
+            token=token,
             blueprint=self.params.get("blueprint", "static.prop.dirtdebris01"),
-            tags={"debris_patch", "roadway_debris"},
+            attrs={"spawn_location": "lane"},
+            tags={"collidable", "debris", "roadway_debris"},
         )
         b.set_rel(
             debris,
@@ -810,7 +931,9 @@ class RoadDebrisPatch(CountBoundMixin, Concept):
         return b.finalize()
 
 
-class CyclistAhead(CountBoundMixin, Concept):
+class CyclistAhead(DistanceRangeMixin, CountBoundMixin, Concept):
+    """Cyclist ahead with configurable distance."""
+
     slot = "entities/cyclist"
 
     pos = ["Cyclist ahead."]
@@ -820,10 +943,12 @@ class CyclistAhead(CountBoundMixin, Concept):
         return self.has_capacity(ir, tag="cyclist", param="max_cyclists")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
+        dist = self._get_distance()
+        distance_range = self.params.get("distance_range", "near")
+        token = f"cyclist_{distance_range}"
         cyclist = b.new_entity(
             "Car",
-            token="cyclist",
+            token=token,
             blueprint=self.params.get("blueprint", "vehicle.diamondback.century"),
             tags={"cyclist", "vulnerable_user"},
         )
@@ -835,66 +960,53 @@ class CyclistAhead(CountBoundMixin, Concept):
         return b.finalize()
 
 
-class PedestrianAheadOnRoad(_PedestrianAheadBase):
-    default_spawn_location = "lane"
-
-    pos = ["Pedestrian on road ahead."]
-    neg = ["No pedestrian on road ahead."]
+# NOTE: PedestrianDistracted was removed because there's no visual difference
+# from a normal pedestrian - it just had a tag but no distinct appearance.
 
 
-class PedestrianAheadOffRoad(_PedestrianAheadBase):
-    default_spawn_location = "sidewalk"
+class PolicePedestrianAhead(DistanceRangeMixin, SpawnLocationMixin, CountBoundMixin, Concept):
+    """Police officer pedestrian with configurable spawn location and distance.
 
-    pos = ["Pedestrian off road ahead."]
-    neg = ["No pedestrian off road ahead."]
+    No slot - multiple police can coexist in scene.
 
+    Parameters:
+        spawn_location: "lane" (on road) or "sidewalk" (off road)
+        distance_range: "near" (1-7m) or "far" (35-60m)
+    """
 
-class PedestrianDistracted(SpawnLocationMixin, CountBoundMixin, Concept):
-    slot = "entities/ped_distracted"
-
-    default_spawn_location = "lane"
-
-    pos = ["Distracted pedestrian ahead."]
-    neg = ["No distracted pedestrian ahead."]
-
-    def preconditions(self, ir) -> bool:
-        return self.has_capacity(ir, tag="ped_distracted", param="max_pedestrians")
-
-    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1.0, 7.0))
-        ped = b.new_entity(
-            "Pedestrian",
-            token="ped_distracted",
-            tags={"pedestrian", "ped_distracted"},
-            attrs=self._spawn_attrs(),
-        )
-        b.set_rel(
-            ped,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-            heading=HeadingSpec("facing_anchor", value="ego"),
-        )
-        return b.finalize()
-
-
-class PolicePedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
-    slot = "entities/police_pedestrian"
-
-    default_spawn_location = "lane"
-
-    pos = ["Police officer ahead."]
-    neg = ["No police officer ahead."]
+    # NO slot - multiple police can coexist
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="police", param="max_police")
 
+    @property
+    def pos(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "lane")
+        if spawn_loc == "lane":
+            return ["Police officer on road ahead."]
+        else:
+            return ["Police officer visible."]
+
+    @property
+    def neg(self) -> List[str]:
+        spawn_loc = self.params.get("spawn_location", "lane")
+        if spawn_loc == "lane":
+            return ["No police officer on road ahead."]
+        else:
+            return ["No police officer visible."]
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
+        dist = self._get_distance()
+        spawn_loc = self.params.get("spawn_location", "lane")
+        distance_range = self.params.get("distance_range", "near")
+        token = f"police_{spawn_loc}_{distance_range}"
+
         ped = b.new_entity(
             "Pedestrian",
-            token="police",
+            token=token,
             blueprint=self.params.get("blueprint", POLICE_PEDESTRIAN_BLUEPRINT),
             tags={"pedestrian", "police"},
-            attrs=self._spawn_attrs(),
+            attrs={"spawn_location": spawn_loc},
         )
         b.set_rel(
             ped,
@@ -904,10 +1016,10 @@ class PolicePedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
         return b.finalize()
 
 
-class ChildPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
-    slot = "entities/child_pedestrian"
+class ChildPedestrianAhead(DistanceRangeMixin, SpawnLocationMixin, CountBoundMixin, Concept):
+    """Child pedestrian with configurable distance."""
 
-    default_spawn_location = "lane"
+    # No slot - multiple can coexist
 
     pos = ["Child pedestrian ahead."]
     neg = ["No child pedestrian ahead."]
@@ -923,14 +1035,18 @@ class ChildPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
         return self.has_capacity(ir, tag="child_pedestrian", param="max_children")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(1, 7))
-        blueprint = self.params["blueprint"]  # Already sampled in __init__
+        dist = self._get_distance()
+        spawn_loc = self.params.get("spawn_location", "lane")
+        distance_range = self.params.get("distance_range", "near")
+        token = f"ped_child_{distance_range}"
+        blueprint = self.params["blueprint"]
+
         ped = b.new_entity(
             "Pedestrian",
-            token="ped_child",
+            token=token,
             blueprint=blueprint,
             tags={"pedestrian", "ped_child", "child_pedestrian"},
-            attrs=self._spawn_attrs(),
+            attrs={"spawn_location": spawn_loc},
         )
         b.set_rel(
             ped,
@@ -940,10 +1056,10 @@ class ChildPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
         return b.finalize()
 
 
-class WheelchairPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
-    slot = "entities/wheelchair_pedestrian"
+class WheelchairPedestrianAhead(DistanceRangeMixin, SpawnLocationMixin, CountBoundMixin, Concept):
+    """Wheelchair user with configurable distance."""
 
-    default_spawn_location = "lane"
+    # No slot - multiple can coexist
 
     pos = ["Wheelchair user ahead."]
     neg = ["No wheelchair user ahead."]
@@ -952,14 +1068,18 @@ class WheelchairPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
         return self.has_capacity(ir, tag="ped_wheelchair", param="max_wheelchair")
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
-        dist: Range = self.params.get("distance", Range(4, 7))
+        dist = self._get_distance()
+        spawn_loc = self.params.get("spawn_location", "lane")
+        distance_range = self.params.get("distance_range", "near")
+        token = f"ped_wheelchair_{distance_range}"
+
         ped = b.new_entity(
             "Pedestrian",
-            token="ped_wheelchair",
+            token=token,
             blueprint=self.params.get(
                 "blueprint", WHEELCHAIR_PEDESTRIAN_BLUEPRINT
             ),
-            attrs=self._spawn_attrs({"use_wheelchair": "True"}),
+            attrs={"spawn_location": spawn_loc, "use_wheelchair": "True"},
             tags={"pedestrian", "ped_wheelchair"},
         )
         b.set_rel(
@@ -968,3 +1088,762 @@ class WheelchairPedestrianAhead(SpawnLocationMixin, CountBoundMixin, Concept):
             heading=HeadingSpec("facing_anchor", value="ego"),
         )
         return b.finalize()
+
+
+# =============================================================================
+# Compositional Entity Concepts (NEW)
+# =============================================================================
+# These concepts use EntityConcept base class and work with modifiers.
+# The search can compose: PedestrianEntity + OnSidewalk + Far
+
+
+class CollidableEntity(EntityConcept):
+    """
+    Abstract base for entities that can be obstacles requiring driver action.
+
+    NOT used directly in experiments - provides 'collidable' tag to all children.
+    All entity concepts that represent road obstacles should inherit from this.
+
+    Rules can match on tag="collidable" to handle all obstacle types uniformly:
+    - Near + on road → Emergency stop
+    - Far + on road → Slow down
+    - On sidewalk → Continue
+    """
+
+    base_tags = ["collidable"]
+
+    # Subclasses should define these
+    entity_class: str = "Prop"
+    blueprint: str = None
+    default_location: str = "lane"
+    default_distance_range: str = "near"
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        """Default instantiate for collidable entities.
+
+        Creates an entity ahead of ego with default location and distance.
+        Subclasses can override for custom behavior (e.g., CyclistEntity).
+        """
+        next_order = ir.metadata.get("next_creation_order", 2)
+        token = f"{self.id}_{next_order}"
+
+        attrs = {"spawn_location": self.default_location}
+
+        # Get blueprint - either from instance or class
+        bp = getattr(self, 'blueprint', None)
+
+        entity = b.new_entity(
+            self.entity_class,
+            token=token,
+            blueprint=bp,
+            attrs=attrs,
+            tags=self._get_tags(),
+        )
+
+        b.set_rel(
+            entity,
+            RelSpec(
+                anchor="ego",
+                op="ahead_of",
+                params={"distance": self._get_default_distance()},
+            ),
+        )
+
+        return b.finalize()
+
+
+class PedestrianEntity(CollidableEntity):
+    """
+    Pedestrian entity - creates pedestrian with default location/distance.
+
+    Defaults: lane, near
+    Can be modified by: OnSidewalk, OnLane, Near, Far
+    Compiled tags: ["collidable", "entity/pedestrian", "entity/animate"]
+    """
+
+    entity_class = "Pedestrian"
+    base_tags = ["entity/pedestrian", "entity/animate"]
+    default_location = "lane"
+    default_distance_range = "near"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a pedestrian ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No pedestrian ahead."]
+
+
+class ChildPedestrianEntity(PedestrianEntity):
+    """
+    Child pedestrian entity - inherits from PedestrianEntity.
+
+    Compiled tags: ["collidable", "entity/child", "entity/pedestrian", "entity/animate"]
+    """
+
+    base_tags = ["entity/child"]
+    default_location = "lane"
+    default_distance_range = "near"
+
+    def __init__(self, id: str, name: str = "", **params):
+        super().__init__(id=id, name=name, **params)
+        # Sample blueprint once at construction time
+        if "blueprint" not in self.params:
+            self.blueprint = random.choice(CHILD_PEDESTRIAN_BLUEPRINTS)
+        else:
+            self.blueprint = self.params["blueprint"]
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a child ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No child visible."]
+
+
+class WheelchairPedestrianEntity(PedestrianEntity):
+    """
+    Wheelchair pedestrian entity - inherits from PedestrianEntity.
+
+    Compiled tags: ["collidable", "entity/wheelchair", "entity/pedestrian", "entity/animate"]
+    """
+
+    base_tags = ["entity/wheelchair"]
+    blueprint = WHEELCHAIR_PEDESTRIAN_BLUEPRINT
+    default_location = "lane"
+    default_distance_range = "near"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a person in a wheelchair ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No wheelchair user visible."]
+
+
+class PolicePedestrianEntity(PedestrianEntity):
+    """
+    Police pedestrian entity - inherits from PedestrianEntity.
+
+    Compiled tags: ["collidable", "entity/police", "entity/pedestrian", "entity/animate"]
+    """
+
+    base_tags = ["entity/police"]
+    blueprint = POLICE_PEDESTRIAN_BLUEPRINT
+    default_location = "lane"
+    default_distance_range = "near"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a police officer ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No police officer visible."]
+
+
+class CyclistEntity(CollidableEntity):
+    """
+    Cyclist entity - creates cyclist with default location/distance.
+
+    Defaults: lane, near
+    Can be modified by: OnSidewalk, OnLane, Near, Far
+    Compiled tags: ["collidable", "entity/cyclist", "entity/animate"]
+    """
+
+    entity_class = "Car"  # Cyclists use Car class in CARLA
+    base_tags = ["entity/cyclist", "entity/animate"]
+    blueprint = "vehicle.diamondback.century"
+    default_location = "lane"
+    default_distance_range = "near"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a cyclist ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No cyclist ahead."]
+
+    def instantiate(self, ir: SceneIR, b: IRBuilder) -> Dict[str, Any]:
+        """Override to use facing_road heading for cyclists."""
+        next_order = ir.metadata.get("next_creation_order", 2)
+        token = f"cyclist_{next_order}"
+
+        entity = b.new_entity(
+            self.entity_class,
+            token=token,
+            blueprint=self.blueprint,
+            attrs={"spawn_location": self.default_location},
+            tags=self._get_tags(),
+        )
+
+        b.set_rel(
+            entity,
+            RelSpec(
+                anchor="ego",
+                op="ahead_of",
+                params={"distance": self._get_default_distance()},
+            ),
+            heading=HeadingSpec("facing_road"),  # Cyclists face road direction
+        )
+
+        # Note: creation_order increment happens in _realize_plan
+        return b.finalize()
+
+
+class ConeEntity(CollidableEntity):
+    """
+    Traffic cone entity - creates cone with default location/distance.
+
+    Defaults: lane, near
+    Can be modified by: Near, Far (location modifiers don't apply to cones)
+    Compiled tags: ["collidable", "entity/cone", "entity/object"]
+    """
+
+    entity_class = "Prop"
+    base_tags = ["entity/cone", "entity/object"]
+    default_location = "lane"
+    default_distance_range = "near"
+
+    CONE_BLUEPRINTS = [
+        "static.prop.constructioncone",
+        "static.prop.trafficcone01",
+        "static.prop.trafficcone02",
+    ]
+
+    def __init__(self, id: str, name: str = "", **params):
+        super().__init__(id=id, name=name, **params)
+        if "blueprint" not in self.params:
+            self.blueprint = random.choice(self.CONE_BLUEPRINTS)
+        else:
+            self.blueprint = self.params["blueprint"]
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a traffic cone ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No traffic cone visible."]
+
+
+class BusStopEntity(CollidableEntity):
+    """
+    Bus stop entity - creates bus stop with default location/distance.
+
+    Defaults: lane, near (typically modified to sidewalk)
+    Compiled tags: ["collidable", "entity/bus_stop", "entity/object"]
+    """
+
+    entity_class = "Prop"
+    base_tags = ["entity/bus_stop", "entity/object"]
+    blueprint = "static.prop.busstop"
+    default_location = "lane"
+    default_distance_range = "near"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a bus stop ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No bus stop visible."]
+
+
+class GarbageBinEntity(CollidableEntity):
+    """
+    Garbage bin entity - creates garbage bin with default location/distance.
+
+    Defaults: lane, near
+    Compiled tags: ["collidable", "entity/garbage_bin", "entity/object"]
+    """
+
+    entity_class = "Prop"
+    base_tags = ["entity/garbage_bin", "entity/object"]
+    blueprint = "static.prop.bin"
+    default_location = "lane"
+    default_distance_range = "near"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a garbage bin ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No garbage bin visible."]
+
+
+class VehicleEntity(CollidableEntity):
+    """
+    Generic vehicle entity - creates a random vehicle ahead with default location/distance.
+
+    Defaults: lane, near
+    Can be modified by: OnLane, OnShoulder, Near, Far
+    Compiled tags: ["collidable", "entity/vehicle"]
+    """
+
+    entity_class = "Car"
+    base_tags = ["entity/vehicle"]
+    default_location = "lane"
+    default_distance_range = "near"
+
+    VEHICLE_BLUEPRINTS = [
+        # Sedans
+        "vehicle.audi.a2",
+        "vehicle.audi.tt",
+        "vehicle.tesla.model3",
+        "vehicle.toyota.prius",
+        "vehicle.mercedes.coupe",
+        "vehicle.bmw.grandtourer",
+        "vehicle.citroen.c3",
+        "vehicle.seat.leon",
+        "vehicle.nissan.micra",
+        # SUVs/Larger
+        "vehicle.audi.etron",
+        "vehicle.jeep.wrangler_rubicon",
+        "vehicle.nissan.patrol",
+        "vehicle.lincoln.mkz_2017",
+        # Vans/Trucks
+        "vehicle.volkswagen.t2",
+        "vehicle.carlamotors.carlacola",
+    ]
+
+    def __init__(self, id: str, name: str = "", **params):
+        super().__init__(id=id, name=name, **params)
+        if "blueprint" not in self.params:
+            self.blueprint = random.choice(self.VEHICLE_BLUEPRINTS)
+        else:
+            self.blueprint = self.params["blueprint"]
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is a vehicle ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No vehicle ahead."]
+
+
+class EmergencyVehicleEntity(CollidableEntity):
+    """
+    Emergency vehicle entity - creates emergency vehicle with default location/distance.
+
+    Defaults: lane, near
+    Can be modified by: OnLane, OnShoulder, Near, Far
+    Compiled tags: ["collidable", "entity/emergency", "entity/vehicle"]
+    """
+
+    entity_class = "Car"
+    base_tags = ["entity/emergency", "entity/vehicle"]
+    default_location = "lane"
+    default_distance_range = "near"
+
+    EMERGENCY_BLUEPRINTS = [
+        "vehicle.ford.ambulance",
+        "vehicle.dodge.charger_police",
+        "vehicle.carlamotors.firetruck",
+    ]
+
+    def __init__(self, id: str, name: str = "", **params):
+        super().__init__(id=id, name=name, **params)
+        if "blueprint" not in self.params:
+            self.blueprint = random.choice(self.EMERGENCY_BLUEPRINTS)
+        else:
+            self.blueprint = self.params["blueprint"]
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is an emergency vehicle ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["No emergency vehicle visible."]
+
+
+# =============================================================================
+# Compositional Modifier Concepts (NEW)
+# =============================================================================
+# These concepts use ModifierConcept base class to modify existing entities.
+
+
+class OnSidewalk(ModifierConcept):
+    """
+    Location modifier - move entity to sidewalk.
+
+    Targets: pedestrians, cyclists, objects
+    Slot: location (mutually exclusive with OnLane, OnShoulder)
+    """
+
+    target_slot = "location"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["Object is on the sidewalk."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["Object is on the road."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["entity/pedestrian", "entity/cyclist", "entity/object"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["spawn_location"] = "sidewalk"
+
+
+class OnLane(ModifierConcept):
+    """
+    Location modifier - explicitly place entity on lane/road.
+
+    Targets: pedestrians, cyclists, objects, vehicles
+    Slot: location (mutually exclusive with OnSidewalk, OnShoulder)
+
+    Note: This is the default for most entities, but using it explicitly
+    fills the location slot, preventing OnSidewalk/OnShoulder from being applied later.
+    """
+
+    target_slot = "location"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["Object is on the road."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["Object is off the road."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["entity/pedestrian", "entity/cyclist", "entity/object", "entity/vehicle"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["spawn_location"] = "lane"
+
+
+class OnShoulder(ModifierConcept):
+    """
+    Location modifier - place vehicle on road shoulder.
+
+    Targets: vehicles (especially emergency vehicles)
+    Slot: location (mutually exclusive with OnLane)
+    """
+
+    target_slot = "location"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["Vehicle is on the shoulder."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["Vehicle is in the lane."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["entity/vehicle", "entity/emergency"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["spawn_location"] = "shoulder"
+        # Update lateral offset for shoulder position
+        if entity.pos:
+            entity.pos.params["lateral_offset"] = Range(3.5, 4.8)
+
+
+class Near(ModifierConcept):
+    """
+    Distance modifier - set entity distance to near (2-4m).
+
+    Targets: most entities
+    Slot: distance (mutually exclusive with Far)
+    """
+
+    target_slot = "distance"
+    NEAR_RANGE = Range(2, 4)
+
+    @property
+    def pos(self) -> List[str]:
+        return ["Object is nearby."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["Object is far away."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["entity/pedestrian", "entity/cyclist", "entity/vehicle", "entity/object"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        if entity.pos:
+            entity.pos.params["distance"] = self.NEAR_RANGE
+
+
+class Far(ModifierConcept):
+    """
+    Distance modifier - set entity distance to far (15-25m).
+
+    Targets: most entities
+    Slot: distance (mutually exclusive with Near)
+    """
+
+    target_slot = "distance"
+    FAR_RANGE = Range(15, 25)
+
+    @property
+    def pos(self) -> List[str]:
+        return ["Object is far ahead."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["Object is close by."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["entity/pedestrian", "entity/cyclist", "entity/vehicle", "entity/object"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        if entity.pos:
+            entity.pos.params["distance"] = self.FAR_RANGE
+
+
+# =============================================================================
+# Weather Modifiers (target implicit weather entity)
+# =============================================================================
+
+
+class MakeClearNoon(ModifierConcept):
+    """
+    Weather modifier - set weather to clear noon.
+
+    Targets: scene/weather (implicit entity created by scene initializer)
+    Slot: weather_preset
+    """
+
+    target_slot = "weather_preset"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["The weather is clear and sunny."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["The weather is not clear."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["scene/weather"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["preset"] = "ClearNoon"
+
+
+class MakeHardRainNoon(ModifierConcept):
+    """
+    Weather modifier - set weather to hard rain at noon.
+
+    Targets: scene/weather
+    Slot: weather_preset
+    """
+
+    target_slot = "weather_preset"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["It is raining heavily."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["It is not raining."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["scene/weather"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["preset"] = "HardRainNoon"
+
+
+class MakeSoftRainMorning(ModifierConcept):
+    """
+    Weather modifier - set weather to soft rain at noon.
+
+    Targets: scene/weather
+    Slot: weather_preset
+    """
+
+    target_slot = "weather_preset"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["There is light rain."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["It is not raining."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["scene/weather"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["preset"] = "SoftRainNoon"
+
+
+class MakeFoggyNoon(ModifierConcept):
+    """
+    Weather modifier - set weather to wet and cloudy (misty conditions).
+
+    Targets: scene/weather
+    Slot: weather_preset
+    Note: CARLA has no 'foggy' preset, using WetCloudyNoon as closest match.
+    """
+
+    target_slot = "weather_preset"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["It is foggy."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["Visibility is clear."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["scene/weather"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["preset"] = "WetCloudyNoon"
+
+
+class MakeWetNoon(ModifierConcept):
+    """
+    Weather modifier - set weather to wet noon (wet roads, no rain).
+
+    Targets: scene/weather
+    Slot: weather_preset
+    """
+
+    target_slot = "weather_preset"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["The roads are wet."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["The roads are dry."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["scene/weather"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["preset"] = "WetNoon"
+
+
+class MakeCloudyNoon(ModifierConcept):
+    """
+    Weather modifier - set weather to cloudy noon.
+
+    Targets: scene/weather
+    Slot: weather_preset
+    """
+
+    target_slot = "weather_preset"
+
+    @property
+    def pos(self) -> List[str]:
+        return ["It is cloudy."]
+
+    @property
+    def neg(self) -> List[str]:
+        return ["The sky is clear."]
+
+    def _find_target(self, ir: SceneIR) -> Optional[Entity]:
+        return self._find_by_tags(ir, ["scene/weather"])
+
+    def preconditions(self, ir: SceneIR) -> bool:
+        target = self._find_target(ir)
+        if target is None:
+            return False
+        if self.target_slot in target.filled_slots:
+            return False
+        return True
+
+    def _apply_modification(self, entity: Entity, ir: SceneIR, builder: IRBuilder):
+        entity.attrs["preset"] = "CloudyNoon"

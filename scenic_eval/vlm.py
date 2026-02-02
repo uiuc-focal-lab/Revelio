@@ -1,6 +1,9 @@
+import base64
 import logging
 import os
-from typing import Optional
+import random
+import time
+from typing import List, Optional, Set
 
 import torch
 from PIL import Image
@@ -20,8 +23,457 @@ try:
 except ImportError:  # pragma: no cover - optional dependency at runtime
     huggingface_hub = None
 
+# Optional API clients
+try:
+    from google import genai as google_genai
+    from google.genai import types as genai_types
+    HAS_GOOGLE_GENAI = True
+except ImportError:
+    google_genai = None
+    genai_types = None
+    HAS_GOOGLE_GENAI = False
+
+# Legacy genai import for backward compatibility
+try:
+    import google.generativeai as genai_legacy
+except ImportError:
+    genai_legacy = None
+
+try:
+    import anthropic
+except ImportError:
+    anthropic = None
+
 
 logger = logging.getLogger(__name__)
+
+
+# =============================================================================
+# API Model Support (Gemini, Claude)
+# =============================================================================
+
+# Default model mappings for API providers
+API_MODEL_DEFAULTS = {
+    "gemini": "gemini-2.5-flash",  # Current stable
+    "claude": "claude-haiku-4-5-20251015",  # Latest Haiku
+}
+
+# Available API models
+API_MODELS = {
+    # Gemini models (Google)
+    "gemini-2.5-flash": "gemini-2.5-flash",
+    "gemini-2.5-flash-lite": "gemini-2.5-flash-lite",
+    "gemini-3-flash": "gemini-3-flash-preview",
+    "gemini-3-pro": "gemini-3-pro-preview",
+    # Claude models (Anthropic)
+    "claude-haiku": "claude-haiku-4-5-20251015",
+    "claude-haiku-4.5": "claude-haiku-4-5-20251015",
+    "claude-sonnet": "claude-sonnet-4-5-20250929",
+    "claude-sonnet-4.5": "claude-sonnet-4-5-20250929",
+    "claude-opus": "claude-opus-4-5-20251101",
+    "claude-opus-4.5": "claude-opus-4-5-20251101",
+}
+
+
+def _resolve_api_model(provider: str, model_name: str) -> str:
+    """Resolve model name to actual API model ID."""
+    # Check if it's an alias
+    if model_name in API_MODELS:
+        return API_MODELS[model_name]
+    # Check if it's already a full model ID
+    return model_name
+
+
+class GeminiAPIManager:
+    """Manages Gemini API calls with multiple key rotation and retry logic.
+
+    Features:
+    - Random key selection from pool
+    - Exponential backoff on rate limit (429) errors
+    - Stale key marking after repeated failures
+    - Support for Gemini 3 thinking_level parameter
+    """
+
+    def __init__(self):
+        self.api_keys: Set[str] = set()
+        self.stale_keys: Set[str] = set()
+        self._clients: dict = {}  # key -> genai.Client
+
+        # Retry configuration
+        self.max_retries = 5
+        self.base_delay = 1.0  # seconds
+        self.max_delay = 30.0  # seconds
+
+    def configure(self, api_keys: Optional[List[str]] = None):
+        """Configure with API keys.
+
+        Args:
+            api_keys: List of API keys. If None, reads from GOOGLE_API_KEYS env var
+                     (comma-separated) or falls back to GOOGLE_API_KEY.
+        """
+        if api_keys:
+            self.api_keys = set(api_keys)
+        else:
+            # Try GOOGLE_API_KEYS first (comma-separated), then GOOGLE_API_KEY
+            keys_str = os.environ.get("GOOGLE_API_KEYS", "")
+            if keys_str:
+                self.api_keys = set(k.strip() for k in keys_str.split(",") if k.strip())
+            else:
+                single_key = os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")
+                if single_key:
+                    self.api_keys = {single_key}
+
+        if not self.api_keys:
+            raise EnvironmentError(
+                "No Gemini API keys found. Set GOOGLE_API_KEYS (comma-separated) "
+                "or GOOGLE_API_KEY environment variable."
+            )
+
+        self.stale_keys = set()
+        logger.info(f"GeminiAPIManager configured with {len(self.api_keys)} API key(s)")
+
+    def _get_client(self, api_key: str):
+        """Get or create a genai.Client for the given API key."""
+        if api_key not in self._clients:
+            self._clients[api_key] = google_genai.Client(api_key=api_key)
+        return self._clients[api_key]
+
+    def _get_available_key(self) -> str:
+        """Get a random available (non-stale) API key."""
+        available = self.api_keys - self.stale_keys
+        if not available:
+            raise RuntimeError(
+                f"All {len(self.api_keys)} Gemini API keys are exhausted/stale. "
+                "Add more keys or wait for rate limits to reset."
+            )
+        return random.choice(list(available))
+
+    def infer(
+        self,
+        model_id: str,
+        prompt: str,
+        image_path: str,
+        max_new_tokens: int = 150,
+        temperature: float = 1.0,
+        thinking_level: str = "minimal",
+    ) -> str:
+        """Run inference with automatic retry and key rotation.
+
+        Args:
+            model_id: Gemini model ID (e.g., "gemini-3-flash-preview")
+            prompt: Text prompt
+            image_path: Path to image file
+            max_new_tokens: Max output tokens
+            temperature: Sampling temperature (Gemini 3 recommends 1.0)
+            thinking_level: Thinking level for Gemini 3 ("minimal", "low", "medium", "high")
+
+        Returns:
+            Generated text response
+        """
+        if not HAS_GOOGLE_GENAI:
+            raise ImportError(
+                "google-genai not installed. Run: pip install --upgrade google-genai"
+            )
+
+        if not self.api_keys:
+            self.configure()
+
+        # Read image bytes
+        with open(image_path, "rb") as f:
+            image_bytes = f.read()
+
+        # Determine mime type
+        ext = image_path.lower().split(".")[-1]
+        mime_map = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif"}
+        mime_type = mime_map.get(ext, "image/png")
+
+        return self._infer_with_retry(
+            model_id, prompt, image_bytes, mime_type,
+            max_new_tokens, temperature, thinking_level
+        )
+
+    def _infer_with_retry(
+        self,
+        model_id: str,
+        prompt: str,
+        image_bytes: bytes,
+        mime_type: str,
+        max_new_tokens: int,
+        temperature: float,
+        thinking_level: str,
+    ) -> str:
+        """Internal method with retry logic."""
+        api_key = self._get_available_key()
+        call_start = time.time()
+        total_retry_delay = 0.0
+
+        for attempt in range(self.max_retries):
+            try:
+                api_start = time.time()
+                result = self._call_api(
+                    api_key, model_id, prompt, image_bytes, mime_type,
+                    max_new_tokens, temperature, thinking_level
+                )
+                api_time = time.time() - api_start
+                total_time = time.time() - call_start
+
+                # Log timing details
+                logger.info(
+                    f"[GEMINI] OK: api_time={api_time:.2f}s, total={total_time:.2f}s, "
+                    f"retries={attempt}, retry_delay={total_retry_delay:.1f}s, "
+                    f"key={api_key[:8]}..."
+                )
+                return result
+
+            except Exception as e:
+                error_str = str(e).lower()
+
+                # Check for rate limit or quota errors
+                is_rate_limit = any(x in error_str for x in [
+                    "429", "rate limit", "quota", "resource exhausted",
+                    "too many requests", "overloaded"
+                ])
+
+                if is_rate_limit:
+                    delay = min(self.base_delay * (2 ** attempt), self.max_delay)
+                    total_retry_delay += delay
+                    logger.warning(
+                        f"[GEMINI RETRY] rate_limit key={api_key[:8]}..., "
+                        f"attempt={attempt+1}/{self.max_retries}, delay={delay:.1f}s, "
+                        f"error={str(e)[:100]}"
+                    )
+                    time.sleep(delay)
+                else:
+                    # Non-rate-limit error - log and retry once
+                    logger.error(f"[GEMINI ERROR] {e}")
+                    if attempt == 0:
+                        time.sleep(1)
+                        total_retry_delay += 1.0
+                        continue
+                    raise
+
+        # All retries exhausted - mark key as stale and try another
+        total_time = time.time() - call_start
+        logger.warning(
+            f"[GEMINI STALE] key={api_key[:8]}... marked stale after {self.max_retries} failures, "
+            f"total_time={total_time:.1f}s, retry_delay={total_retry_delay:.1f}s"
+        )
+        self.stale_keys.add(api_key)
+
+        # Recursive call with different key
+        return self._infer_with_retry(
+            model_id, prompt, image_bytes, mime_type,
+            max_new_tokens, temperature, thinking_level
+        )
+
+    def _call_api(
+        self,
+        api_key: str,
+        model_id: str,
+        prompt: str,
+        image_bytes: bytes,
+        mime_type: str,
+        max_new_tokens: int,
+        temperature: float,
+        thinking_level: str,
+    ) -> str:
+        """Make actual API call."""
+        client = self._get_client(api_key)
+
+        # Build config with thinking level for Gemini 3 models
+        config_kwargs = {
+            "max_output_tokens": max_new_tokens,
+            "temperature": temperature,
+        }
+
+        # Add thinking config for Gemini 3 models
+        if "gemini-3" in model_id:
+            config_kwargs["thinking_config"] = genai_types.ThinkingConfig(
+                thinking_level=thinking_level
+            )
+
+        response = client.models.generate_content(
+            model=model_id,
+            contents=[
+                genai_types.Content(
+                    parts=[
+                        genai_types.Part(text=prompt),
+                        genai_types.Part(
+                            inline_data=genai_types.Blob(
+                                mime_type=mime_type,
+                                data=image_bytes,
+                            )
+                        ),
+                    ]
+                )
+            ],
+            config=genai_types.GenerateContentConfig(**config_kwargs),
+        )
+
+        return response.text.strip() if response.text else ""
+
+
+# Singleton instance for Gemini API
+_gemini_manager: Optional[GeminiAPIManager] = None
+
+def get_gemini_manager() -> GeminiAPIManager:
+    """Get singleton GeminiAPIManager instance."""
+    global _gemini_manager
+    if _gemini_manager is None:
+        _gemini_manager = GeminiAPIManager()
+    return _gemini_manager
+
+
+class APIVLMManager:
+    """Manager for API-based VLM inference (Gemini, Claude)."""
+
+    def __init__(self):
+        self.provider: Optional[str] = None
+        self.model_id: Optional[str] = None
+        self._gemini_manager: Optional[GeminiAPIManager] = None
+        self._anthropic_client = None
+
+    def _ensure_gemini(self):
+        """Ensure Gemini API manager is configured."""
+        if self._gemini_manager is None:
+            self._gemini_manager = get_gemini_manager()
+            self._gemini_manager.configure()
+
+    def _ensure_anthropic(self):
+        """Ensure Anthropic client is initialized."""
+        if anthropic is None:
+            raise ImportError("anthropic not installed. Run: pip install anthropic")
+        if self._anthropic_client is None:
+            api_key = os.environ.get("ANTHROPIC_API_KEY")
+            if not api_key:
+                raise EnvironmentError("ANTHROPIC_API_KEY environment variable required for Claude")
+            self._anthropic_client = anthropic.Anthropic(api_key=api_key)
+
+    def load(self, name: str, **kwargs):
+        """Load/configure an API model.
+
+        Args:
+            name: Model name in format "provider:model" e.g., "gemini:gemini-2.5-flash"
+        """
+        if ":" not in name:
+            raise ValueError(f"API model name must be in format 'provider:model', got: {name}")
+
+        provider, model_name = name.split(":", 1)
+        provider = provider.lower()
+
+        if provider not in ("gemini", "claude"):
+            raise ValueError(f"Unknown API provider: {provider}. Supported: gemini, claude")
+
+        # Use default model if none specified
+        if not model_name:
+            model_name = API_MODEL_DEFAULTS[provider]
+
+        self.provider = provider
+        self.model_id = _resolve_api_model(provider, model_name)
+
+        # Validate API access
+        if provider == "gemini":
+            self._ensure_gemini()
+        elif provider == "claude":
+            self._ensure_anthropic()
+
+        logger.info(f"Configured API model: {provider}:{self.model_id}")
+
+    def unload(self):
+        """Reset API configuration."""
+        self.provider = None
+        self.model_id = None
+
+    def infer_image(
+        self,
+        prompt: str,
+        image_path: str,
+        max_new_tokens: int = 128,
+        temperature: float = 0.0,
+        thinking_level: str = "minimal",
+        **kwargs,
+    ) -> str:
+        """Run inference using API.
+
+        Args:
+            prompt: Text prompt for the model
+            image_path: Path to image file
+            max_new_tokens: Maximum tokens to generate
+            temperature: Sampling temperature (0 = deterministic)
+            thinking_level: For Gemini 3 models ("minimal", "low", "medium", "high")
+
+        Returns:
+            Generated text response
+        """
+        if self.provider is None:
+            raise RuntimeError("API model not configured. Call load() first.")
+
+        if self.provider == "gemini":
+            return self._infer_gemini(prompt, image_path, max_new_tokens, temperature, thinking_level)
+        elif self.provider == "claude":
+            return self._infer_claude(prompt, image_path, max_new_tokens, temperature)
+        else:
+            raise ValueError(f"Unknown provider: {self.provider}")
+
+    def _infer_gemini(
+        self,
+        prompt: str,
+        image_path: str,
+        max_new_tokens: int,
+        temperature: float,
+        thinking_level: str = "minimal",
+    ) -> str:
+        """Inference using Google Gemini API with retry and key rotation."""
+        self._ensure_gemini()
+
+        return self._gemini_manager.infer(
+            model_id=self.model_id,
+            prompt=prompt,
+            image_path=image_path,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            thinking_level=thinking_level,
+        )
+
+    def _infer_claude(self, prompt: str, image_path: str, max_new_tokens: int, temperature: float) -> str:
+        """Inference using Anthropic Claude API."""
+        self._ensure_anthropic()
+
+        # Read and encode image
+        with open(image_path, "rb") as f:
+            image_data = base64.standard_b64encode(f.read()).decode("utf-8")
+
+        # Determine media type
+        ext = image_path.lower().split(".")[-1]
+        media_type_map = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
+        media_type = media_type_map.get(ext, "image/png")
+
+        # Create message
+        message = self._anthropic_client.messages.create(
+            model=self.model_id,
+            max_tokens=max_new_tokens,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": media_type,
+                                "data": image_data,
+                            },
+                        },
+                        {
+                            "type": "text",
+                            "text": prompt,
+                        },
+                    ],
+                }
+            ],
+        )
+
+        return message.content[0].text.strip()
 
 
 def _get_quantization_config(quantization: str, device: str):
@@ -35,6 +487,8 @@ def _get_quantization_config(quantization: str, device: str):
         return BitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_use_double_quant=True,  # Extra memory savings
+            bnb_4bit_quant_type="nf4",  # Better quality quantization
         ), None
     else:  # fp16
         return None, torch.float16
@@ -53,6 +507,12 @@ def _is_qwen3_vl(name: str) -> bool:
     """Check for Qwen3-VL specifically."""
     n = name.lower()
     return "qwen3-vl" in n or "qwen/qwen3-vl" in n
+
+
+def _is_qwen25_vl(name: str) -> bool:
+    """Check for Qwen2.5-VL specifically."""
+    n = name.lower()
+    return "qwen2.5-vl" in n or "qwen/qwen2.5-vl" in n
 
 
 def _is_phi3_vision(name: str) -> bool:
@@ -115,6 +575,9 @@ class VLMManager:
         elif _is_qwen3_vl(model_id):
             self._load_qwen3_vl(model_id, dev, quant_config, dtype)
 
+        elif _is_qwen25_vl(model_id):
+            self._load_qwen25_vl(model_id, dev, quant_config, dtype)
+
         elif _is_phi3_vision(model_id):
             self._load_phi3_vision(model_id, dev, quant_config, dtype)
 
@@ -142,8 +605,16 @@ class VLMManager:
         self.tokenizer = AutoTokenizer.from_pretrained(model_id, use_fast=False)
 
     def _load_qwen3_vl(self, model_id: str, dev: str, quant_config, dtype):
-        """Load Qwen3-VL model."""
-        from transformers import Qwen2VLForConditionalGeneration, Qwen2VLProcessor
+        """Load Qwen3-VL model (requires transformers>=4.57.0)."""
+        # Try Qwen3VL first, fall back to Qwen2VL for older models
+        try:
+            from transformers import Qwen3VLForConditionalGeneration, AutoProcessor
+            model_cls = Qwen3VLForConditionalGeneration
+            logger.info(f"Using Qwen3VLForConditionalGeneration for {model_id}")
+        except ImportError:
+            from transformers import Qwen2VLForConditionalGeneration, AutoProcessor
+            model_cls = Qwen2VLForConditionalGeneration
+            logger.warning(f"Qwen3VL not available, falling back to Qwen2VL for {model_id}")
 
         model_kwargs = {"device_map": {"": dev}, "trust_remote_code": True}
         if quant_config:
@@ -151,9 +622,25 @@ class VLMManager:
         elif dtype:
             model_kwargs["torch_dtype"] = dtype
 
-        self.processor = Qwen2VLProcessor.from_pretrained(model_id, trust_remote_code=True)
-        self.model = Qwen2VLForConditionalGeneration.from_pretrained(model_id, **model_kwargs)
+        self.processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+        self.model = model_cls.from_pretrained(model_id, **model_kwargs)
         self.tokenizer = self.processor.tokenizer
+
+    def _load_qwen25_vl(self, model_id: str, dev: str, quant_config, dtype):
+        """Load Qwen2.5-VL model with 4-bit quantization support."""
+        from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor
+
+        model_kwargs = {"device_map": {"": dev}, "trust_remote_code": True}
+        if quant_config:
+            model_kwargs["quantization_config"] = quant_config
+            logger.info(f"Loading {model_id} with quantization")
+        elif dtype:
+            model_kwargs["torch_dtype"] = dtype
+
+        self.processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+        self.model = Qwen2_5_VLForConditionalGeneration.from_pretrained(model_id, **model_kwargs)
+        self.tokenizer = self.processor.tokenizer
+        logger.info(f"Loaded Qwen2.5-VL model: {model_id}")
 
     def _load_phi3_vision(self, model_id: str, dev: str, quant_config, dtype):
         """Load Phi-3 Vision model."""
@@ -221,7 +708,7 @@ class VLMManager:
             logger.error(f"Failed to load model {model_id} with default method: {exc}")
             raise ValueError(
                 f"Failed to load model '{model_id}'. Supported models: LLaVA, Phi-3 Vision, "
-                f"Gemma 3, Qwen3-VL. Error: {exc}"
+                f"Gemma 3, Qwen2.5-VL, Qwen3-VL. Error: {exc}"
             ) from exc
 
     @torch.inference_mode()
@@ -252,6 +739,10 @@ class VLMManager:
             return self._infer_llava(prompt, image, gen_kwargs)
 
         if _is_qwen3_vl(self.current_name):
+            return self._infer_qwen3_vl(prompt, image, gen_kwargs)
+
+        if _is_qwen25_vl(self.current_name):
+            # Qwen2.5-VL uses same inference pattern as Qwen3-VL
             return self._infer_qwen3_vl(prompt, image, gen_kwargs)
 
         if _is_phi3_vision(self.current_name):
@@ -399,3 +890,122 @@ class VLMManager:
             return text.strip()
         except Exception as exc:
             raise RuntimeError(f"Inference failed for model {self.current_name}: {exc}") from exc
+
+
+# =============================================================================
+# Unified VLM Interface
+# =============================================================================
+
+def is_api_model(name: str) -> bool:
+    """Check if model name refers to an API-based model."""
+    prefix = name.split(":")[0].lower() if ":" in name else ""
+    return prefix in ("gemini", "claude")
+
+
+def is_hf_model(name: str) -> bool:
+    """Check if model name refers to a HuggingFace model."""
+    return name.startswith("hf:")
+
+
+class UnifiedVLM:
+    """Unified interface for both HuggingFace and API-based VLMs.
+
+    Usage:
+        vlm = UnifiedVLM()
+        vlm.load("gemini:gemini-2.5-flash")  # API model
+        vlm.load("claude:claude-haiku-4.5")  # API model
+        vlm.load("hf:google/gemma-3-4b-it")  # Local HF model
+
+        response = vlm.infer_image(prompt, image_path)
+    """
+
+    def __init__(self):
+        self._hf_manager: Optional[VLMManager] = None
+        self._api_manager: Optional[APIVLMManager] = None
+        self._current_type: Optional[str] = None  # "hf" or "api"
+        self.current_name: Optional[str] = None
+
+    def load(self, name: str, cuda_device: int = 0, quantization: str = "fp16"):
+        """Load a model (either HF or API).
+
+        Args:
+            name: Model identifier:
+                - "hf:model/name" for HuggingFace models
+                - "gemini:model-name" for Google Gemini
+                - "claude:model-name" for Anthropic Claude
+            cuda_device: GPU device for HF models (ignored for API)
+            quantization: Quantization for HF models (ignored for API)
+        """
+        if is_api_model(name):
+            # Unload HF model if loaded
+            if self._hf_manager is not None:
+                self._hf_manager.unload()
+                self._hf_manager = None
+
+            if self._api_manager is None:
+                self._api_manager = APIVLMManager()
+            self._api_manager.load(name)
+            self._current_type = "api"
+
+        elif is_hf_model(name):
+            # Unload API model if loaded
+            if self._api_manager is not None:
+                self._api_manager.unload()
+                self._api_manager = None
+
+            if self._hf_manager is None:
+                self._hf_manager = VLMManager()
+            self._hf_manager.load(name, cuda_device=cuda_device, quantization=quantization)
+            self._current_type = "hf"
+
+        else:
+            raise ValueError(
+                f"Unknown model format: {name}. "
+                "Use 'hf:model/name' for HuggingFace, 'gemini:model' or 'claude:model' for APIs"
+            )
+
+        self.current_name = name
+
+    def unload(self):
+        """Unload current model."""
+        if self._hf_manager is not None:
+            self._hf_manager.unload()
+        if self._api_manager is not None:
+            self._api_manager.unload()
+        self._current_type = None
+        self.current_name = None
+
+    def infer_image(
+        self,
+        prompt: str,
+        image_path: str,
+        max_new_tokens: int = 128,
+        temperature: float = 0.0,
+        thinking_level: str = "minimal",
+        **kwargs,
+    ) -> str:
+        """Run inference on an image.
+
+        Args:
+            prompt: Text prompt
+            image_path: Path to image file
+            max_new_tokens: Maximum tokens to generate
+            temperature: Sampling temperature
+            thinking_level: For Gemini 3 models ("minimal", "low", "medium", "high")
+
+        Returns:
+            Generated text response
+        """
+        if self._current_type == "api":
+            return self._api_manager.infer_image(
+                prompt, image_path,
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+                thinking_level=thinking_level,
+            )
+        elif self._current_type == "hf":
+            return self._hf_manager.infer_image(
+                prompt, image_path, max_new_tokens=max_new_tokens, temperature=temperature, **kwargs
+            )
+        else:
+            raise RuntimeError("No model loaded. Call load() first.")

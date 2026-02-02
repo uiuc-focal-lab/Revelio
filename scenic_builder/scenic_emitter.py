@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import Any, List, Optional, Set, Tuple
 
 from scenic_builder.unified_scene_system import (
-    CapabilitySet,
     Constraint,
     Degradation,
     EmitResult,
@@ -30,18 +29,45 @@ from scenic_builder.unified_scene_system import (
 
 
 class ScenicInitializer(SceneInitializer):
-    """Initializes scenic scenes with ego vehicle."""
+    """Initializes scenic scenes with ego vehicle and implicit entities.
+
+    Creates:
+    - ego: The ego vehicle (creation_order=0)
+    - weather: Implicit weather entity with preset=None (creation_order=1)
+
+    The weather entity is used by weather modifiers (MakeClearNoon, MakeRain, etc.)
+    If no weather modifier is applied, preset stays None and no weather code is emitted.
+    """
 
     def initialize_base_ir(self, ir: SceneIR) -> SceneIR:
+        # Ego vehicle (creation_order=0)
         if "ego" not in ir.entities:
-            ir.add_entity(
-                Entity(
-                    id="ego",
-                    cls="Car",
-                    blueprint="vehicle.lincoln.mkz_2017",
-                    created_by="base",
-                )
+            ego = Entity(
+                id="ego",
+                cls="Car",
+                blueprint="vehicle.lincoln.mkz_2017",
+                created_by="base",
+                tags={"ego"},  # Note: ego should NOT have entity/* tags - those are for modifier-targetable entities
+                creation_order=0,
             )
+            ir.add_entity(ego)
+
+        # Implicit weather entity (creation_order=1)
+        # preset=None means no weather code will be emitted
+        if "weather" not in ir.entities:
+            weather = Entity(
+                id="weather",
+                cls="WeatherConfig",
+                created_by="base",
+                tags={"scene/weather"},
+                attrs={"preset": None},
+                creation_order=1,
+            )
+            ir.add_entity(weather)
+
+        # Track next creation order for compositional concepts
+        ir.metadata["next_creation_order"] = 2
+
         return ir
 
 
@@ -50,11 +76,10 @@ class ScenicEmitter:
 
     def __init__(
         self,
-        capabilities: CapabilitySet,
-        header_map: str = "Town05",
+        header_map: str = "Town01",
         header_path: Optional[str] = None,
     ):
-        self.cap = capabilities
+        self.has_road_direction = False  # CARLA/Scenic doesn't support roadDirection
         self.header_map = header_map
         self.header_path = (
             header_path or f"../../Scenic/assets/maps/CARLA/{header_map}.xodr"
@@ -130,12 +155,15 @@ class ScenicEmitter:
         lines.append("model scenic.simulators.carla.model")
         lines.append("")
 
-        # Ego vehicle setup
+        # Ego vehicle setup (for intersection spawning)
         ego = ir.entities.get("ego")
         intersection_spawn = bool(ego.attrs.get("intersection_spawn")) if ego else False
         intersection_behavior = ego.attrs.get("traffic_light_behavior") if ego else None
+        # Traffic light distance takes precedence, fallback to general intersection distance
         intersection_min = ego.attrs.get("traffic_light_min_dist") if ego else None
-        intersection_max = ego.attrs.get("traffic_light_max_dist") if ego else None
+        intersection_max = (
+            ego.attrs.get("traffic_light_max_dist") or ego.attrs.get("intersection_max_dist")
+        ) if ego else None
         behavior_defs: Set[str] = set()
         if intersection_behavior:
             behavior_defs.add(intersection_behavior)
@@ -168,6 +196,7 @@ class ScenicEmitter:
 
         for eid in order:
             e = ir.entities[eid]
+            # Skip config entities (not actual scene objects)
             if e.cls in {"WeatherConfig", "TownConfig", "TrafficLightControl"}:
                 continue
 
@@ -189,6 +218,7 @@ class ScenicEmitter:
                 attrs.pop("traffic_light_min_dist", None)
                 attrs.pop("traffic_light_max_dist", None)
                 attrs.pop("traffic_light_state", None)
+                attrs.pop("intersection_max_dist", None)
 
             if behavior_name:
                 attr_parts.append(f"behavior {behavior_name}")
@@ -205,6 +235,10 @@ class ScenicEmitter:
                     attr_parts.append("regionContainedIn network.sidewalkRegion")
                 else:
                     attr_parts.append(f"# spawn_location={spawn_location}")
+
+            # Ensure non-ego entities are visible from ego's perspective
+            if eid != "ego":
+                attr_parts.append("requireVisible True")
 
             if use_spot:
                 ctor = f"{ctor} at spot"
@@ -281,9 +315,6 @@ class ScenicEmitter:
             "Pedestrian": "Pedestrian",
             "StopSign": "Prop",
             "Prop": "Prop",
-            "TrafficSignalRed": "Prop",
-            "TrafficSignalYellow": "Prop",
-            "TrafficSignalGreen": "Prop",
             "ObstructionBox": "Prop",
         }.get(cls, "Object")
 
@@ -296,9 +327,9 @@ class ScenicEmitter:
         return f'"{value}"'
 
     def _u(self, v: Any) -> str:
-        """Convert value to Scenic, handling Range as Uniform."""
+        """Convert value to Scenic, handling Range."""
         if isinstance(v, Range):
-            return f"Uniform({v.min}, {v.max})"
+            return f"Range({v.min}, {v.max})"
         return str(v)
 
     def _pos_to_scenic(
@@ -321,7 +352,7 @@ class ScenicEmitter:
         if rel.op == "offset_along":
             lat = self._u(p.get("lateral", 0))
             lon = self._u(p.get("longitudinal", 0))
-            if self.cap.has_road_direction:
+            if self.has_road_direction:
                 return (
                     f"offset along roadDirection by ({lat}, {lon}) relative to {anchor}",
                     dg,
@@ -363,7 +394,7 @@ class ScenicEmitter:
         dg: List[Degradation] = []
 
         if hs.kind == "facing_road":
-            if self.cap.has_road_direction:
+            if self.has_road_direction:
                 return ("facing roadDirection", dg)
             else:
                 dg.append(

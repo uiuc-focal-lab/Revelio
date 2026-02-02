@@ -1,17 +1,24 @@
 """
 Search Algorithms for Adversarial Scene Generation.
 
+Uses ADD-only search: concepts are only added to scenes, never removed or modified.
+This ensures the state space forms a DAG (no cycles, no redundant evaluation).
+Compatibility between concepts is enforced by preconditions and the linter.
+
 Implements the Min-Max Adversarial Protocol:
 - Each step evaluates 1+ (scene, question) pairs
 - Questions come from rule matching
 - The question with highest failure becomes the "anchor" for next step
 - This prevents the optimizer from escaping known weaknesses
 
+Termination conditions:
+- Max iterations reached
+- Max depth reached
+- All beam states exhausted (no more concepts can be added)
+
 Search algorithms:
 - RandomSearch: Baseline random concept sampling
-- BeamSearch: Beam search with exploration/exploitation balance
-- (Future) ThompsonSampling: Bayesian bandit approach
-- (Future) MCTS: Monte Carlo Tree Search
+- BeamSearch: Diverse beam search with MMR selection
 """
 
 from __future__ import annotations
@@ -20,7 +27,9 @@ import logging
 import random
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
+
+import numpy as np
 
 from scenic_builder.data_types import (
     EvalRequest,
@@ -38,6 +47,13 @@ if TYPE_CHECKING:
         RuleEngine,
         SceneIR,
     )
+
+# Import for isinstance check (not in TYPE_CHECKING to avoid circular imports)
+def _is_modifier_concept(concept: "Concept") -> bool:
+    """Check if concept is a ModifierConcept (can be applied multiple times)."""
+    # Use duck typing to avoid import issues
+    # ModifierConcept has target_slot and _find_target method
+    return hasattr(concept, 'target_slot') and hasattr(concept, '_find_target')
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +87,7 @@ class SearchAlgorithm(ABC):
 
         # State
         self.iteration = 0
+        self.scenes_evaluated = 0  # Budget tracking
         self.history: List[StepResult] = []
         self.candidates: List[ProposalResult] = []  # Top-K tracking
 
@@ -79,9 +96,9 @@ class SearchAlgorithm(ABC):
         self.current_anchor_answer: Optional[str] = None
         self.current_anchor_rule: Optional[str] = None
 
-        # Random seed
-        if config.seed is not None:
-            random.seed(config.seed)
+        # Random seed - DISABLED for diversity testing
+        # if config.seed is not None:
+        #     random.seed(config.seed)
 
     @abstractmethod
     def propose(
@@ -120,33 +137,37 @@ class SearchAlgorithm(ABC):
         Args:
             result: Evaluation results for all proposals
         """
-        # Track history
+        # Track history and budget
         self.history.append(result)
+        self.iteration += 1
+        self.scenes_evaluated += len(result.proposal_results)
 
-        # Skip if all failed
+        # Log failure details for debugging
         if result.all_failed:
-            logger.warning(f"Step {self.iteration}: All proposals failed")
-            return
+            error_msgs = [pr.error_message for pr in result.proposal_results if pr.error_message]
+            if error_msgs:
+                logger.warning(f"All {len(result.proposal_results)} proposals failed. Errors: {error_msgs[:3]}")
+            else:
+                logger.warning(f"All {len(result.proposal_results)} proposals failed (no error messages)")
 
-        # Get best proposal
+        # Get best proposal (if any succeeded)
         best = result.best_proposal
-        if best is None:
-            return
+        if best is not None:
+            # Track candidate
+            self._track_candidate(best)
 
-        # Track candidate
-        self._track_candidate(best)
+            # Min-Max Protocol: Update anchor if best question changed
+            best_question = best.proposal.question
+            if best_question != self.current_anchor_question:
+                logger.info(
+                    f"Anchor updated: {self.current_anchor_question} -> {best_question}"
+                )
+                self.current_anchor_question = best_question
+                self.current_anchor_answer = best.proposal.expected_answer
+                self.current_anchor_rule = best.proposal.rule_name
 
-        # Min-Max Protocol: Update anchor if best question changed
-        best_question = best.proposal.question
-        if best_question != self.current_anchor_question:
-            logger.info(
-                f"Anchor updated: {self.current_anchor_question} -> {best_question}"
-            )
-            self.current_anchor_question = best_question
-            self.current_anchor_answer = best.proposal.expected_answer
-            self.current_anchor_rule = best.proposal.rule_name
-
-        # Algorithm-specific update
+        # ALWAYS call algorithm-specific update (don't return early)
+        # This ensures beam is properly updated even when all fail
         self._update_internal(result)
 
     @abstractmethod
@@ -155,8 +176,8 @@ class SearchAlgorithm(ABC):
         pass
 
     def is_done(self) -> bool:
-        """Check if search should terminate."""
-        return self.iteration >= self.config.max_iterations
+        """Check if search should terminate (budget exhausted)."""
+        return self.scenes_evaluated >= self.config.max_scenes
 
     def get_candidates(self, k: Optional[int] = None) -> List[ProposalResult]:
         """
@@ -203,6 +224,8 @@ class SearchAlgorithm(ABC):
         Build a scene by applying concepts.
 
         Handles precondition failures by skipping failed concepts.
+        For modifier concepts (can be applied multiple times), generates
+        unique instance IDs (e.g., "on_sidewalk_0", "on_sidewalk_1").
 
         Returns:
             (scene_ir, applied_concept_ids) or (None, []) if all fail
@@ -216,20 +239,79 @@ class SearchAlgorithm(ABC):
             ir = engine.initializer.initialize_base_ir(ir)
 
         applied_ids = []
+        modifier_counts: Dict[str, int] = {}  # Track modifier instance counts
+
         for concept in concepts:
             result = engine.apply_concept(concept, ir, run_linter=True)
             if result.success:
-                applied_ids.append(concept.id)
+                # For modifiers, generate unique instance ID
+                if _is_modifier_concept(concept):
+                    count = modifier_counts.get(concept.id, 0)
+                    instance_id = f"{concept.id}_{count}"
+                    modifier_counts[concept.id] = count + 1
+                    applied_ids.append(instance_id)
+                else:
+                    applied_ids.append(concept.id)
             elif result.precondition_failed:
-                logger.debug(f"Precondition failed for {concept.id}, skipping")
+                logger.debug(f"  PRECOND FAIL: {concept.id}")
             else:
                 # Linter error - skip this concept
-                logger.debug(f"Linter error for {concept.id}: {result.lint_errors}")
+                logger.debug(f"  LINTER FAIL: {concept.id}: {result.lint_errors}")
 
         if not applied_ids:
             return None, []
 
         return ir, applied_ids
+
+    def _build_scene_with_reason(
+        self,
+        concepts: List["Concept"],
+        engine: "CompositionEngine",
+    ) -> Tuple[Optional["SceneIR"], List[str], str]:
+        """
+        Build a scene by applying concepts, returning failure reason.
+
+        For modifier concepts (can be applied multiple times), generates
+        unique instance IDs (e.g., "on_sidewalk_0", "on_sidewalk_1").
+
+        Returns:
+            (scene_ir, applied_concept_ids, fail_reason)
+        """
+        from scenic_builder.unified_scene_system import SceneIR
+
+        ir = SceneIR()
+
+        # Initialize base entities
+        if engine.initializer:
+            ir = engine.initializer.initialize_base_ir(ir)
+
+        applied_ids = []
+        fail_reasons = []
+        modifier_counts: Dict[str, int] = {}  # Track modifier instance counts
+
+        for concept in concepts:
+            result = engine.apply_concept(concept, ir, run_linter=True)
+            if result.success:
+                # For modifiers, generate unique instance ID
+                if _is_modifier_concept(concept):
+                    count = modifier_counts.get(concept.id, 0)
+                    instance_id = f"{concept.id}_{count}"
+                    modifier_counts[concept.id] = count + 1
+                    applied_ids.append(instance_id)
+                else:
+                    applied_ids.append(concept.id)
+            elif result.precondition_failed:
+                fail_reasons.append(f"precondition failed")
+            else:
+                # Linter error
+                errors = result.lint_errors[:2] if result.lint_errors else ["unknown"]
+                fail_reasons.append(f"linter: {errors}")
+
+        if not applied_ids:
+            reason = fail_reasons[0] if fail_reasons else "no concepts applied"
+            return None, [], reason
+
+        return ir, applied_ids, ""
 
     def _match_rule(
         self,
@@ -248,9 +330,10 @@ class SearchAlgorithm(ABC):
         # Use first matching rule
         match = matches[0]
         return {
-            "question": match.get("question", ""),
-            "answer": match.get("answer", ""),
-            "rule_name": match.get("rule", "unknown"),
+            "question": match["question"],
+            "answer": match["answer"],
+            "answer_option": match["answer_option"],
+            "rule_name": match["rule"],
         }
 
     def _create_proposal(
@@ -260,6 +343,7 @@ class SearchAlgorithm(ABC):
         applied_ids: List[str],
         question: str,
         answer: str,
+        answer_option: str,
         rule_name: str,
     ) -> SceneProposal:
         """Create a SceneProposal from components."""
@@ -269,6 +353,7 @@ class SearchAlgorithm(ABC):
             concept_map={c.id: c for c in concepts if c.id in applied_ids},
             question=question,
             expected_answer=answer,
+            expected_answer_option=answer_option,
             rule_name=rule_name,
         )
 
@@ -331,6 +416,7 @@ class RandomSearch(SearchAlgorithm):
                 applied_ids=applied_ids,
                 question=match["question"],
                 answer=match["answer"],
+                answer_option=match["answer_option"],
                 rule_name=match["rule_name"],
             )
 
@@ -348,19 +434,28 @@ class RandomSearch(SearchAlgorithm):
 
 class BeamSearch(SearchAlgorithm):
     """
-    Beam search with Min-Max Protocol and exploration/exploitation balance.
+    Diverse Beam Search with MMR (Maximal Marginal Relevance).
+
+    Uses ADD-only search: concepts are only added to scenes, never removed.
+    Compatibility between concepts is enforced by preconditions and the linter
+    (e.g., weather slots prevent conflicting weather concepts).
 
     Features:
-    - Maintains beam of K best scenes
-    - At each step, proposes anchor question + probe question(s)
-    - Higher exploration early (more diverse starting points)
-    - Exploration decays over depth
+    - Maintains beam of K diverse scenes (not just top-K by score)
+    - MMR selection penalizes candidates similar to already-selected ones
+    - Per-state anchor tracking: each state remembers its best question
+    - Dual evaluation: tests both parent's anchor and new probe question
 
-    Min-Max Protocol:
-    - At t=0: Return 1 proposal (first concept)
-    - At t>0: Return 2 proposals:
-      1. Best scene from beam + anchor question
-      2. Extended scene + probe question (from new concept)
+    Key Algorithm (per step):
+    1. Expansion: For each beam state, try adding new concepts
+       - Generate Q_probe from rule matching
+       - Check if parent's Q_anchor still applies
+       - Create proposals for both questions if applicable
+    2. Selection: Use MMR to pick diverse top-K
+       - S_MMR(C) = S_raw(C) - λ * max(Jaccard(C, B) for B in Selected)
+       - This forces diversity in the final beam
+
+    Output: Portfolio of diverse (scene, question) failure modes.
     """
 
     def __init__(
@@ -376,8 +471,9 @@ class BeamSearch(SearchAlgorithm):
         self.generation = 0
         self.visited_states: set = set()  # State hashes
 
-        # Exploration parameters
-        self.current_exploration_weight = config.exploration_weight
+        # Track pending proposals for grouping anchor/probe results
+        # Maps scene_hash -> {parent_state, proposals: [...], is_anchor: [...]}
+        self._pending_scenes: Dict[frozenset, Dict] = {}
 
     def propose(
         self,
@@ -385,13 +481,16 @@ class BeamSearch(SearchAlgorithm):
         engine: "CompositionEngine",
     ) -> EvalRequest:
         """
-        Propose scene(s) using beam search.
+        Propose scene(s) using diverse beam search.
 
-        At t=0: Initialize with single-concept scenes, return 1 proposal
-        At t>0: Expand beam, return anchor + probe proposals
+        At t=0: Initialize with beam_width single-concept scenes
+        At t>0: Expand beam with anchor + probe proposals
         """
         if self.is_done():
             raise StopIteration("Max iterations reached")
+
+        # Store catalog for action selection
+        self._concept_catalog = concept_catalog
 
         # First iteration: initialize beam
         if self.generation == 0:
@@ -409,16 +508,719 @@ class BeamSearch(SearchAlgorithm):
         concept_catalog: List["Concept"],
         engine: "CompositionEngine",
     ) -> EvalRequest:
-        """Initialize beam with single-concept scenes."""
+        """
+        Initialize beam with beam_width single-concept scenes.
+
+        At depth=1, there's no parent anchor, so we only evaluate probe questions.
+        After evaluation, we'll set each state's anchor to its probe question.
+        """
         self.generation = 1
+        self._pending_scenes.clear()
 
         # Shuffle for exploration
         shuffled = list(concept_catalog)
         random.shuffle(shuffled)
 
-        # Try concepts until we get a valid scene
-        for concept in shuffled:
-            ir, applied_ids = self._build_scene([concept], engine)
+        # Log shuffled order
+        shuffled_ids = [c.id for c in shuffled]
+        logger.info(f"INIT: Shuffled concept order: {shuffled_ids}")
+
+        proposals = []
+        init_states = []
+
+        # Find beam_width valid starting concepts
+        for idx, concept in enumerate(shuffled):
+            logger.info(f"INIT [{idx+1}/{len(shuffled)}] Trying: {concept.id}")
+
+            ir, applied_ids, fail_reason = self._build_scene_with_reason([concept], engine)
+            if ir is None:
+                logger.info(f"  SKIP {concept.id}: {fail_reason}")
+                continue
+
+            match = self._match_rule(ir)
+            if match is None:
+                entities = list(ir.entities.keys()) if ir else []
+                logger.info(f"  SKIP {concept.id}: no rule match (entities: {entities})")
+                continue
+
+            # Check for duplicate state
+            state_hash = frozenset(applied_ids)
+            if state_hash in self.visited_states:
+                logger.info(f"  SKIP {concept.id}: duplicate state {applied_ids}")
+                continue
+
+            logger.info(f"  OK {concept.id}: rule={match['rule_name']}, entities={list(ir.entities.keys())}")
+            self.visited_states.add(state_hash)
+
+            # Create beam state (anchor will be set after evaluation)
+            state = BeamState(
+                concepts=[concept],
+                applied_ids=applied_ids,
+                scene_ir=ir,
+                score=0.0,
+                anchor_question=match["question"],
+                anchor_answer=match["answer"],
+                anchor_answer_option=match["answer_option"],
+                anchor_rule=match["rule_name"],
+            )
+            init_states.append(state)
+
+            # Create proposal
+            proposal = self._create_proposal(
+                ir=ir,
+                concepts=[concept],
+                applied_ids=applied_ids,
+                question=match["question"],
+                answer=match["answer"],
+                answer_option=match["answer_option"],
+                rule_name=match["rule_name"],
+            )
+            proposals.append(proposal)
+
+            # Track for result processing
+            self._pending_scenes[state_hash] = {
+                "parent_state": None,  # No parent at init
+                "proposals": [proposal],
+                "is_anchor": [False],  # All probes at init
+                "concepts": [concept],
+                "applied_ids": applied_ids,
+                "scene_ir": ir,
+            }
+
+            logger.debug(f"INIT OK {concept.id}: rule={match['rule_name']}")
+
+            # Stop when we have beam_width * multiplier starting points
+            init_target = self.config.beam_width * self.config.init_beam_multiplier
+            if len(proposals) >= init_target:
+                logger.info(f"INIT: Found {len(proposals)} valid concepts, stopping (target={init_target})")
+                break
+
+        if not proposals:
+            raise StopIteration("No valid initial concept found")
+
+        self.beam = init_states
+        logger.info(
+            f"Initialized beam with {len(proposals)} starting scenes "
+            f"(will MMR select {self.config.beam_width} after eval)"
+        )
+
+        # Log each proposal
+        self._log_proposals(proposals, "INIT")
+
+        return EvalRequest(
+            proposals=proposals,
+            n_samples=self.config.n_samples,
+        )
+
+    def _expand_beam(
+        self,
+        concept_catalog: List["Concept"],
+        engine: "CompositionEngine",
+    ) -> EvalRequest:
+        """
+        Expand ALL beam states with anchor + probe proposals.
+
+        For each beam state, we:
+        1. Skip if already exhausted
+        2. Try adding each unused concept
+        3. Get Q_probe from rule matching on the new scene
+        4. Check if parent's Q_anchor still applies (same rule matches)
+        5. Create proposals for both questions if applicable
+        6. Mark state as exhausted if no valid expansions found
+        """
+        if not self.beam:
+            raise StopIteration("Beam is empty - no states to expand")
+
+        self._pending_scenes.clear()
+        proposals = []
+
+        # Track exhaustion
+        active_states = 0
+        newly_exhausted = 0
+
+        # Expand ALL states in beam
+        for state in self.beam:
+            if state.exhausted:
+                continue  # Skip already exhausted states
+
+            active_states += 1
+            state_proposals, is_exhausted = self._generate_proposals_for_state(
+                state,
+                concept_catalog,
+                engine,
+            )
+
+            if is_exhausted:
+                state.exhausted = True
+                newly_exhausted += 1
+
+            proposals.extend(state_proposals)
+
+        # Check if all states are exhausted
+        all_exhausted = all(s.exhausted for s in self.beam)
+        if all_exhausted:
+            raise StopIteration(
+                f"All {len(self.beam)} beam states exhausted - no more concepts can be added"
+            )
+
+        if not proposals:
+            raise StopIteration(
+                f"Could not generate any proposals from {active_states} active beam states"
+            )
+
+        # Count unique scenes
+        unique_scenes = len(self._pending_scenes)
+        logger.info(
+            f"Expanding {len(self.beam)} beam states ({active_states} active, {newly_exhausted} newly exhausted) → "
+            f"{unique_scenes} unique scenes, {len(proposals)} proposals"
+        )
+
+        # Log each proposal
+        self._log_proposals(proposals, f"GEN{self.generation}")
+
+        return EvalRequest(
+            proposals=proposals,
+            n_samples=self.config.n_samples,
+        )
+
+    def _generate_proposals_for_state(
+        self,
+        state: BeamState,
+        concept_catalog: List["Concept"],
+        engine: "CompositionEngine",
+    ) -> Tuple[List[SceneProposal], bool]:
+        """
+        Generate proposals by adding concepts to a beam state.
+
+        Uses ADD-only search: concepts are only added, never removed or modified.
+        Compatibility is enforced by preconditions and the linter.
+
+        For each valid child scene:
+        - Always create Q_probe proposal (from rule matching)
+        - If parent's anchor rule still matches, also create Q_anchor proposal
+
+        Modifier concepts (e.g., OnSidewalk, Far) can be applied multiple times
+        to different entities. Their preconditions check slot availability.
+
+        Returns:
+            (proposals, is_exhausted):
+            - proposals: list of valid SceneProposals
+            - is_exhausted: True if ALL remaining concepts were tried and none worked
+        """
+        proposals = []
+
+        # Build candidate list:
+        # - Entity concepts: only if not already in applied_ids
+        # - Modifier concepts: always candidates (preconditions will filter)
+        current_ids = set(state.applied_ids)
+        candidates = []
+        for c in concept_catalog:
+            if _is_modifier_concept(c):
+                # Modifiers can be applied multiple times (to different entities)
+                candidates.append(c)
+            elif c.id not in current_ids:
+                # Entity concepts: only add if not already in scene
+                candidates.append(c)
+
+        if not candidates:
+            # No concepts left to try - state is exhausted
+            logger.debug(f"State {state.applied_ids} exhausted: no candidates remaining")
+            return [], True
+
+        random.shuffle(candidates)
+
+        probes_found = 0
+        candidates_tried = 0
+
+        for concept in candidates:
+            candidates_tried += 1
+            new_concepts = state.concepts + [concept]
+            new_proposals = self._generate_proposal_from_concepts(
+                new_concepts, state, engine, f"ADD:{concept.id}"
+            )
+            if new_proposals:
+                proposals.extend(new_proposals)
+                probes_found += 1
+                if probes_found >= self.config.probes_per_state:
+                    break
+
+        # State is exhausted if we tried ALL candidates and found nothing
+        is_exhausted = (probes_found == 0) and (candidates_tried == len(candidates))
+
+        if is_exhausted:
+            logger.debug(
+                f"State {state.applied_ids} exhausted: tried {candidates_tried} candidates, none valid"
+            )
+
+        return proposals, is_exhausted
+
+    def _anchor_still_applies(self, ir: "SceneIR", anchor_rule: str) -> bool:
+        """Check if the anchor rule still matches the new scene."""
+        matches = self.rule_engine.match(ir)
+        for m in matches:
+            if m.get("rule") == anchor_rule:
+                return True
+        return False
+
+    def _log_proposals(self, proposals: List[SceneProposal], phase: str) -> None:
+        """Log each proposal for visibility."""
+        for i, p in enumerate(proposals):
+            concepts_str = ", ".join(p.concept_ids)
+            # Truncate question for readability
+            q_short = p.question[:60] + "..." if len(p.question) > 60 else p.question
+            logger.info(f"  [{phase}:{i+1}] concepts=[{concepts_str}] rule={p.rule_name} q={q_short}")
+
+    def _update_internal(self, result: StepResult) -> None:
+        """
+        Update beam using MMR selection for diversity.
+
+        Steps:
+        1. Group results by scene (same concept_ids)
+        2. For each scene: S_raw = max(failures across anchor + probe)
+        3. Determine which question gave max failure (becomes new anchor)
+        4. Use MMR to select top-K diverse scenes for new beam
+        """
+        # Build result lookup: concept_ids -> list of ProposalResults
+        result_lookup: Dict[frozenset, List[ProposalResult]] = {}
+        for pr in result.proposal_results:
+            key = frozenset(pr.proposal.concept_ids)
+            if key not in result_lookup:
+                result_lookup[key] = []
+            result_lookup[key].append(pr)
+
+        # Create candidate states with S_raw scores
+        candidate_states: List[BeamState] = []
+
+        for scene_hash, scene_info in self._pending_scenes.items():
+            results_for_scene = result_lookup.get(scene_hash, [])
+
+            if not results_for_scene:
+                continue
+
+            # Filter out failed results
+            valid_results = [
+                pr for pr in results_for_scene
+                if not pr.server_error and not pr.all_parse_errors
+            ]
+
+            if not valid_results:
+                continue
+
+            # S_raw = max failure across all questions for this scene
+            best_result = max(valid_results, key=lambda pr: pr.mean_failure)
+            s_raw = best_result.mean_failure
+
+            # The question that achieved max failure becomes the anchor
+            best_proposal = best_result.proposal
+
+            state = BeamState(
+                concepts=scene_info["concepts"],
+                applied_ids=scene_info["applied_ids"],
+                scene_ir=scene_info["scene_ir"],
+                score=s_raw,
+                anchor_question=best_proposal.question,
+                anchor_answer=best_proposal.expected_answer,
+                anchor_answer_option=best_proposal.expected_answer_option,
+                anchor_rule=best_proposal.rule_name,
+            )
+            candidate_states.append(state)
+
+        if not candidate_states:
+            self.beam = []
+            logger.warning(
+                f"Generation {self.generation}: All proposals failed. Beam exhausted."
+            )
+            self.generation += 1
+            return
+
+        # MMR Selection: pick diverse top-K
+        selected = self._mmr_select(
+            candidate_states,
+            k=self.config.beam_width,
+            lambda_=self.config.diversity_lambda,
+        )
+
+        self.beam = selected
+
+        logger.info(
+            f"Generation {self.generation} → {self.generation + 1}: "
+            f"{len(candidate_states)} candidates → MMR selected {len(self.beam)}, "
+            f"best_score={self.beam[0].score:.3f}"
+        )
+
+        # Log diversity info
+        if len(self.beam) > 1:
+            avg_jaccard = self._compute_avg_pairwise_jaccard(self.beam)
+            logger.info(f"  Beam diversity: avg_jaccard={avg_jaccard:.3f} (lower=more diverse)")
+
+        self.generation += 1
+
+    def _mmr_select(
+        self,
+        candidates: List[BeamState],
+        k: int,
+        lambda_: float,
+    ) -> List[BeamState]:
+        """
+        Maximal Marginal Relevance selection.
+
+        Greedily selects candidates that maximize:
+        S_MMR(C) = S_raw(C) - λ * max(Jaccard(C, B) for B in Selected)
+
+        This balances exploitation (high S_raw) with exploration (low similarity).
+        """
+        if not candidates:
+            return []
+
+        if len(candidates) <= k:
+            return sorted(candidates, key=lambda s: s.score, reverse=True)
+
+        selected: List[BeamState] = []
+        remaining = list(candidates)
+
+        for _ in range(k):
+            if not remaining:
+                break
+
+            best_idx = -1
+            best_mmr = float("-inf")
+
+            for i, candidate in enumerate(remaining):
+                # Compute MMR score
+                if not selected:
+                    # First selection: just use raw score
+                    penalty = 0.0
+                else:
+                    # Penalty = λ * max similarity to any selected
+                    max_sim = max(
+                        self._jaccard(candidate, s) for s in selected
+                    )
+                    penalty = lambda_ * max_sim
+
+                mmr_score = candidate.score - penalty
+
+                if mmr_score > best_mmr:
+                    best_mmr = mmr_score
+                    best_idx = i
+
+            # Select best
+            selected.append(remaining.pop(best_idx))
+
+        return selected
+
+    def _jaccard(self, a: BeamState, b: BeamState) -> float:
+        """Compute Jaccard similarity between two states' concept sets."""
+        set_a = set(a.applied_ids)
+        set_b = set(b.applied_ids)
+
+        intersection = len(set_a & set_b)
+        union = len(set_a | set_b)
+
+        if union == 0:
+            return 0.0
+        return intersection / union
+
+    def _compute_avg_pairwise_jaccard(self, states: List[BeamState]) -> float:
+        """Compute average pairwise Jaccard for diversity logging."""
+        if len(states) < 2:
+            return 0.0
+
+        total = 0.0
+        count = 0
+        for i, a in enumerate(states):
+            for b in states[i + 1:]:
+                total += self._jaccard(a, b)
+                count += 1
+
+        return total / count if count > 0 else 0.0
+
+    def _generate_proposal_from_concepts(
+        self,
+        new_concepts: List["Concept"],
+        parent_state: BeamState,
+        engine: "CompositionEngine",
+        action_desc: str,
+    ) -> List[SceneProposal]:
+        """
+        Generate proposals from a list of concepts.
+
+        Builds the scene, matches rules, creates probe proposal,
+        and optionally anchor proposal if parent's anchor still applies.
+
+        Returns:
+            List of proposals (0-2): empty if failed, 1 probe, or 1 probe + 1 anchor
+        """
+        # Build scene
+        ir, applied_ids = self._build_scene(new_concepts, engine)
+        if ir is None:
+            logger.debug(f"  {action_desc}: build failed")
+            return []
+
+        # Check if already visited
+        state_hash = frozenset(applied_ids)
+        if state_hash in self.visited_states:
+            logger.debug(f"  {action_desc}: already visited")
+            return []
+
+        # Match rule for probe question
+        match = self._match_rule(ir)
+        if match is None:
+            logger.debug(f"  {action_desc}: no rule match (entities: {list(ir.entities.keys())})")
+            return []
+
+        # Mark as visited
+        self.visited_states.add(state_hash)
+
+        proposals = []
+        scene_info = {
+            "parent_state": parent_state,
+            "proposals": [],
+            "is_anchor": [],
+            "concepts": new_concepts,
+            "applied_ids": applied_ids,
+            "scene_ir": ir,
+        }
+
+        # Create probe proposal
+        probe_proposal = self._create_proposal(
+            ir=ir,
+            concepts=new_concepts,
+            applied_ids=applied_ids,
+            question=match["question"],
+            answer=match["answer"],
+            answer_option=match["answer_option"],
+            rule_name=match["rule_name"],
+        )
+        proposals.append(probe_proposal)
+        scene_info["proposals"].append(probe_proposal)
+        scene_info["is_anchor"].append(False)
+
+        logger.debug(f"  {action_desc} OK: probe rule={match['rule_name']}")
+
+        # Check if parent's anchor still applies
+        # Skip if anchor would be a duplicate (same question AND same answer as probe)
+        if parent_state.anchor_rule and self._anchor_still_applies(ir, parent_state.anchor_rule):
+            # Only create anchor if it differs from probe
+            anchor_is_duplicate = (
+                parent_state.anchor_question == match["question"] and
+                parent_state.anchor_answer == match["answer"]
+            )
+            if anchor_is_duplicate:
+                logger.debug(f"    Skipping duplicate anchor (same question+answer as probe)")
+            else:
+                anchor_proposal = self._create_proposal(
+                    ir=ir,
+                    concepts=new_concepts,
+                    applied_ids=applied_ids,
+                    question=parent_state.anchor_question,
+                    answer=parent_state.anchor_answer,
+                    answer_option=parent_state.anchor_answer_option,
+                    rule_name=parent_state.anchor_rule,
+                )
+                proposals.append(anchor_proposal)
+                scene_info["proposals"].append(anchor_proposal)
+                scene_info["is_anchor"].append(True)
+
+                logger.debug(f"    + anchor rule={parent_state.anchor_rule} still applies")
+
+        # Track for result processing
+        self._pending_scenes[state_hash] = scene_info
+
+        return proposals
+
+
+@dataclass
+class BeamState:
+    """
+    State of a beam member in Diverse Beam Search.
+
+    Each state tracks its own anchor question - the question that achieved
+    the highest failure rate for this scene. When extending, we check if
+    the anchor still applies to child scenes.
+    """
+
+    concepts: List["Concept"]
+    applied_ids: List[str]
+    scene_ir: "SceneIR"
+    score: float = 0.0  # S_raw: best failure rate for this scene
+
+    # Per-state anchor (the question that achieved this score)
+    anchor_question: str = ""
+    anchor_answer: str = ""
+    anchor_answer_option: str = ""
+    anchor_rule: str = ""
+
+    # ADD-only search: track when state has no more valid expansions
+    exhausted: bool = False
+
+    @property
+    def state_hash(self) -> frozenset:
+        """Hash for deduplication."""
+        return frozenset(self.applied_ids)
+
+
+class ThompsonSampling(SearchAlgorithm):
+    """
+    Thompson Sampling for concept-level adversarial search.
+
+    Maintains Bayesian posterior over concept risk weights:
+    - Single concept weights: w_i (how dangerous is concept i alone?)
+    - Pairwise interaction weights: w_ij (synergistic failure?)
+
+    Uses linear model: E[Fail|S] ≈ Σ w_i + Σ w_ij for concepts in S
+
+    Algorithm (per iteration):
+    1. Sample θ ~ N(μ, Σ)           # Sample from posterior
+    2. Sample k ~ Uniform           # Sample composition size
+    3. Greedily select k concepts using sampled weights
+    4. Evaluate composition, observe failure y ∈ {0,1}
+    5. Update posterior via Recursive Least Squares
+    """
+
+    def __init__(
+        self,
+        config: SearchConfig,
+        rule_engine: "RuleEngine",
+        knowledge_bank: KnowledgeBank,
+        prior_mean: float = 0.5,        # Prior belief: 50% failure
+        prior_variance: float = 1.0,    # Uncertainty in prior
+        noise_variance: float = 0.25,   # Observation noise
+        min_composition_size: int = 1,
+        max_composition_size: int = 5,
+        include_pairwise: bool = True,  # Include w_ij terms
+    ):
+        super().__init__(config, rule_engine, knowledge_bank)
+
+        # Will be initialized when we see concept catalog
+        self.n_concepts = 0
+        self.n_features = 0  # n + n*(n-1)/2 if pairwise
+        self.concept_to_idx: Dict[str, int] = {}
+        self.idx_to_concept: Dict[int, str] = {}
+
+        # Posterior parameters (initialized in first propose())
+        self.mu: Optional[np.ndarray] = None      # Mean vector
+        self.Sigma: Optional[np.ndarray] = None   # Covariance matrix
+
+        # Hyperparameters
+        self.prior_mean = prior_mean
+        self.prior_variance = prior_variance
+        self.noise_variance = noise_variance
+        self.min_size = min_composition_size
+        self.max_size = max_composition_size
+        self.include_pairwise = include_pairwise
+
+        # Track evaluated compositions
+        self.evaluated: Set[frozenset] = set()
+
+        # Pending proposal for posterior update
+        self._pending_proposal: Optional[Dict] = None
+        self._concept_catalog: List["Concept"] = []
+        self._concept_by_id: Dict[str, "Concept"] = {}
+
+    def _initialize_posterior(self, concept_catalog: List["Concept"]) -> None:
+        """Initialize posterior when we first see the concept catalog."""
+        self.n_concepts = len(concept_catalog)
+
+        # Build concept index
+        for i, c in enumerate(concept_catalog):
+            self.concept_to_idx[c.id] = i
+            self.idx_to_concept[i] = c.id
+
+        # Feature dimension: single concepts + pairwise (optional)
+        if self.include_pairwise:
+            self.n_features = self.n_concepts + (self.n_concepts * (self.n_concepts - 1)) // 2
+        else:
+            self.n_features = self.n_concepts
+
+        # Initialize prior: μ = prior_mean, Σ = prior_variance * I
+        self.mu = np.full(self.n_features, self.prior_mean)
+        self.Sigma = np.eye(self.n_features) * self.prior_variance
+
+        logger.info(
+            f"Thompson Sampling initialized: {self.n_concepts} concepts, "
+            f"{self.n_features} features (pairwise={self.include_pairwise})"
+        )
+
+    def _make_feature_vector(self, concept_ids: List[str]) -> np.ndarray:
+        """
+        Create binary feature vector for a composition.
+
+        x[i] = 1 if concept i is in composition
+        x[n + pair_idx(i,j)] = 1 if both concepts i,j are in composition
+        """
+        x = np.zeros(self.n_features)
+
+        # Single concept features
+        indices = [self.concept_to_idx[cid] for cid in concept_ids if cid in self.concept_to_idx]
+        for idx in indices:
+            x[idx] = 1.0
+
+        # Pairwise features (if enabled)
+        if self.include_pairwise and len(indices) >= 2:
+            pair_offset = self.n_concepts
+            for i, idx_i in enumerate(indices):
+                for idx_j in indices[i + 1:]:
+                    # Canonical ordering
+                    a, b = min(idx_i, idx_j), max(idx_i, idx_j)
+                    pair_idx = pair_offset + self._pair_to_index(a, b)
+                    x[pair_idx] = 1.0
+
+        return x
+
+    def _pair_to_index(self, i: int, j: int) -> int:
+        """Convert concept pair (i,j) to index in pairwise feature block."""
+        # i < j always (canonical ordering)
+        # Triangular indexing: sum of (n-1) + (n-2) + ... + (n-i) + (j-i-1)
+        return i * self.n_concepts - (i * (i + 1)) // 2 + j - i - 1
+
+    def propose(
+        self,
+        concept_catalog: List["Concept"],
+        engine: "CompositionEngine",
+    ) -> EvalRequest:
+        """
+        Propose a composition using Thompson Sampling.
+
+        1. Sample weights from posterior
+        2. Greedily select concepts with highest sampled weights
+        3. Verify validity via preconditions
+        """
+        if self.is_done():
+            raise StopIteration("Max iterations reached")
+
+        # Initialize on first call
+        if self.mu is None:
+            self._initialize_posterior(concept_catalog)
+            self._concept_catalog = concept_catalog
+            self._concept_by_id = {c.id: c for c in concept_catalog}
+
+        # Sample from posterior
+        theta = np.random.multivariate_normal(self.mu, self.Sigma)
+
+        # Sample composition size
+        k = random.randint(self.min_size, min(self.max_size, self.n_concepts))
+
+        # Greedy selection with validity checking
+        max_attempts = 20
+        for attempt in range(max_attempts):
+            selected_concepts, applied_ids = self._greedy_select(
+                theta, k, engine
+            )
+
+            if selected_concepts is None:
+                # Resample theta for diversity
+                theta = np.random.multivariate_normal(self.mu, self.Sigma)
+                continue
+
+            # Check if already evaluated
+            state_hash = frozenset(applied_ids)
+            if state_hash in self.evaluated:
+                # Resample theta for diversity
+                theta = np.random.multivariate_normal(self.mu, self.Sigma)
+                continue
+
+            # Match rule to get question
+            ir, _ = self._build_scene(selected_concepts, engine)
             if ir is None:
                 continue
 
@@ -426,24 +1228,28 @@ class BeamSearch(SearchAlgorithm):
             if match is None:
                 continue
 
-            # Initialize beam state
-            state = BeamState(
-                concepts=[concept],
-                applied_ids=applied_ids,
-                scene_ir=ir,
-                score=0.0,
-            )
-            self.beam = [state]
-            self.visited_states.add(state.state_hash)
+            # Success - create proposal
+            self.evaluated.add(state_hash)
 
-            # Create proposal (no anchor yet, just probe)
             proposal = self._create_proposal(
                 ir=ir,
-                concepts=[concept],
+                concepts=selected_concepts,
                 applied_ids=applied_ids,
                 question=match["question"],
                 answer=match["answer"],
+                answer_option=match["answer_option"],
                 rule_name=match["rule_name"],
+            )
+
+            # Store for posterior update
+            self._pending_proposal = {
+                "concept_ids": applied_ids,
+                "feature_vector": self._make_feature_vector(applied_ids),
+            }
+
+            logger.info(
+                f"Thompson Sampling iteration {self.iteration}: "
+                f"concepts={applied_ids}, rule={match['rule_name']}"
             )
 
             return EvalRequest(
@@ -451,148 +1257,152 @@ class BeamSearch(SearchAlgorithm):
                 n_samples=self.config.n_samples,
             )
 
-        raise StopIteration("No valid initial concept found")
+        raise StopIteration(f"Could not find valid composition after {max_attempts} attempts")
 
-    def _expand_beam(
+    def _greedy_select(
         self,
-        concept_catalog: List["Concept"],
+        theta: np.ndarray,
+        k: int,
         engine: "CompositionEngine",
-    ) -> EvalRequest:
-        """Expand beam and create anchor + probe proposals."""
-        proposals = []
+    ) -> Tuple[Optional[List["Concept"]], List[str]]:
+        """
+        Greedily select k concepts based on sampled weights.
+        Respects preconditions at each step.
+        """
+        from scenic_builder.unified_scene_system import SceneIR
 
-        # Get best beam member
-        if not self.beam:
-            raise StopIteration("Beam is empty")
+        selected: List["Concept"] = []
+        applied_ids: List[str] = []
+        ir = SceneIR()
 
-        best_state = max(self.beam, key=lambda s: s.score)
+        if engine.initializer:
+            ir = engine.initializer.initialize_base_ir(ir)
 
-        # Proposal 1: Anchor question on best scene
-        if self.current_anchor_question:
-            anchor_proposal = self._create_proposal(
-                ir=best_state.scene_ir,
-                concepts=best_state.concepts,
-                applied_ids=best_state.applied_ids,
-                question=self.current_anchor_question,
-                answer=self.current_anchor_answer or "",
-                rule_name=self.current_anchor_rule or "anchor",
-            )
-            proposals.append(anchor_proposal)
+        # Get single-concept weights
+        concept_weights = [
+            (self.idx_to_concept[i], theta[i])
+            for i in range(self.n_concepts)
+        ]
 
-        # Proposal 2+: Probe questions from expanding with new concepts
-        probe_proposals = self._generate_probe_proposals(
-            best_state,
-            concept_catalog,
-            engine,
-        )
-        proposals.extend(probe_proposals)
+        for _ in range(k):
+            # Sort remaining concepts by weight (descending)
+            remaining = [
+                (cid, w) for cid, w in concept_weights
+                if cid not in applied_ids
+            ]
+            remaining.sort(key=lambda x: x[1], reverse=True)
 
-        if not proposals:
-            raise StopIteration("Could not generate any proposals")
+            # Try concepts in order until one passes preconditions
+            found = False
+            for cid, weight in remaining:
+                concept = self._concept_by_id[cid]
+                result = engine.apply_concept(concept, ir, run_linter=True)
 
-        return EvalRequest(
-            proposals=proposals,
-            n_samples=self.config.n_samples,
-        )
+                if result.success:
+                    selected.append(concept)
+                    applied_ids.append(cid)
+                    found = True
+                    break
 
-    def _generate_probe_proposals(
-        self,
-        state: "BeamState",
-        concept_catalog: List["Concept"],
-        engine: "CompositionEngine",
-    ) -> List[SceneProposal]:
-        """Generate probe proposals by adding new concepts."""
-        probes = []
-        current_ids = set(state.applied_ids)
+            if not found:
+                break  # No more valid concepts
 
-        # Shuffle candidates
-        candidates = [c for c in concept_catalog if c.id not in current_ids]
-        random.shuffle(candidates)
+        if not applied_ids:
+            return None, []
 
-        # Try adding concepts
-        for concept in candidates:
-            new_concepts = state.concepts + [concept]
-            ir, applied_ids = self._build_scene(new_concepts, engine)
-
-            if ir is None:
-                continue
-
-            # Check if state already visited
-            state_hash = frozenset(applied_ids)
-            if state_hash in self.visited_states:
-                continue
-
-            match = self._match_rule(ir)
-            if match is None:
-                continue
-
-            proposal = self._create_proposal(
-                ir=ir,
-                concepts=new_concepts,
-                applied_ids=applied_ids,
-                question=match["question"],
-                answer=match["answer"],
-                rule_name=match["rule_name"],
-            )
-            probes.append(proposal)
-
-            # Limit probes
-            if len(probes) >= self.config.beam_width:
-                break
-
-        return probes
+        return selected, applied_ids
 
     def _update_internal(self, result: StepResult) -> None:
-        """Update beam based on results."""
-        # Update beam with successful proposals
-        new_beam = []
+        """
+        Update posterior using Recursive Least Squares.
 
-        for pr in result.proposal_results:
-            if pr.server_error or pr.all_parse_errors:
-                continue
+        Given observation (x, y) where:
+        - x is the feature vector
+        - y is the failure indicator (mean failure rate)
 
-            state = BeamState(
-                concepts=list(pr.proposal.concept_map.values()),
-                applied_ids=pr.proposal.concept_ids,
-                scene_ir=pr.proposal.scene_ir,
-                score=pr.mean_failure,
-            )
+        Update using Woodbury identity:
+            Σ_new = Σ - Σ @ x @ x^T @ Σ / (σ² + x^T @ Σ @ x)
+            μ_new = μ + Σ_new @ x @ (y - x^T @ μ) / σ²
+        """
+        if self._pending_proposal is None:
+            return
 
-            # Mark as visited
-            self.visited_states.add(state.state_hash)
-            new_beam.append(state)
+        # Get result
+        if result.all_failed:
+            # Treat server errors as uninformative - don't update
+            self._pending_proposal = None
+            return
 
-        # Merge with existing beam, keep top K
-        all_states = self.beam + new_beam
-        all_states.sort(key=lambda s: s.score, reverse=True)
-        self.beam = all_states[: self.config.beam_width]
+        best = result.best_proposal
+        if best is None:
+            self._pending_proposal = None
+            return
 
-        # Advance generation
-        self.generation += 1
+        # Feature vector and outcome
+        x = self._pending_proposal["feature_vector"]
+        y = best.mean_failure  # Use mean failure rate as observation
 
-        # Decay exploration
-        self.current_exploration_weight *= self.config.exploration_decay
+        # Woodbury identity update (numerically stable)
+        sigma_sq = self.noise_variance
+        Sigma_x = self.Sigma @ x
+        denominator = sigma_sq + x @ Sigma_x
 
-        logger.info(
-            f"Generation {self.generation}: "
-            f"beam_size={len(self.beam)}, "
-            f"best_score={self.beam[0].score if self.beam else 0:.3f}"
-        )
+        # Update covariance
+        self.Sigma = self.Sigma - np.outer(Sigma_x, Sigma_x) / denominator
 
+        # Update mean
+        innovation = y - x @ self.mu
+        self.mu = self.mu + Sigma_x * innovation / denominator
 
-@dataclass
-class BeamState:
-    """State of a beam member."""
+        logger.debug(f"Thompson posterior updated: y={y:.3f}, innovation={innovation:.3f}")
 
-    concepts: List["Concept"]
-    applied_ids: List[str]
-    scene_ir: "SceneIR"
-    score: float = 0.0
+        self._pending_proposal = None
 
-    @property
-    def state_hash(self) -> frozenset:
-        """Hash for deduplication."""
-        return frozenset(self.applied_ids)
+    def get_risk_estimates(self) -> Dict[str, float]:
+        """
+        Return estimated risk (AFR) for each concept.
+        This is the posterior mean for single-concept weights.
+        """
+        if self.mu is None:
+            return {}
+
+        return {
+            self.idx_to_concept[i]: float(self.mu[i])
+            for i in range(self.n_concepts)
+        }
+
+    def get_interaction_estimates(self) -> Dict[Tuple[str, str], float]:
+        """
+        Return estimated interaction lift for concept pairs.
+        This is the posterior mean for pairwise weights.
+        """
+        if self.mu is None or not self.include_pairwise:
+            return {}
+
+        interactions = {}
+        pair_offset = self.n_concepts
+
+        for i in range(self.n_concepts):
+            for j in range(i + 1, self.n_concepts):
+                pair_idx = pair_offset + self._pair_to_index(i, j)
+                c_i = self.idx_to_concept[i]
+                c_j = self.idx_to_concept[j]
+                interactions[(c_i, c_j)] = float(self.mu[pair_idx])
+
+        return interactions
+
+    def get_uncertainty_estimates(self) -> Dict[str, float]:
+        """
+        Return uncertainty (posterior std) for each concept.
+        Higher uncertainty means less explored.
+        """
+        if self.Sigma is None:
+            return {}
+
+        return {
+            self.idx_to_concept[i]: float(np.sqrt(self.Sigma[i, i]))
+            for i in range(self.n_concepts)
+        }
 
 
 # =============================================================================
@@ -610,6 +1420,7 @@ def create_search_algorithm(
     algorithms = {
         "random": RandomSearch,
         "beam": BeamSearch,
+        "thompson": ThompsonSampling,
     }
 
     if algorithm not in algorithms:

@@ -10,25 +10,25 @@ Architecture (Explicit Wiring):
 Components are explicitly wired in your experiment script:
 - concepts: List of Concept instances (search space)
 - rules: List of Rule instances (question generation)
-- emitter: Translates SceneIR to artifact (ScenicEmitter, TabletopEmitter)
+- emitter: Translates SceneIR to artifact (ScenicEmitter, IndoorSafetyEmitter)
 - server_config: Backend configuration (endpoint, VLM, image generator)
 
 Quick Start:
-    from scenic_builder.tabletop_concepts import get_tabletop_concepts
-    from scenic_builder.tabletop_rules import TABLETOP_RULES
-    from scenic_builder.tabletop_emitter import TabletopEmitter
+    from scenic_builder.indoor_safety_concepts import get_indoor_safety_concepts
+    from scenic_builder.indoor_safety_rules import INDOOR_SAFETY_RULES
+    from scenic_builder.indoor_safety_emitter import IndoorSafetyEmitter
     from scenic_builder import ExperimentRunner, ServerConfig, SearchConfig
 
     runner = ExperimentRunner(
-        concepts=get_tabletop_concepts(),
-        rules=TABLETOP_RULES,
-        emitter=TabletopEmitter(),
+        concepts=get_indoor_safety_concepts(),
+        rules=INDOOR_SAFETY_RULES,
+        emitter=IndoorSafetyEmitter(),
         server_config=ServerConfig(endpoint="http://localhost:8000/run_scenic_eval"),
         search_config=SearchConfig(max_iterations=50),
     )
     result = runner.run()
 
-For more examples, see examples/run_tabletop_experiment.py
+For more examples, see examples/run_indoor_safety_experiment.py
 """
 
 # =============================================================================
@@ -104,7 +104,7 @@ from .unified_scene_system import (
 # =============================================================================
 # Emitters (domain-specific)
 # =============================================================================
-from .tabletop_emitter import TabletopEmitter
+from .indoor_safety_emitter import IndoorSafetyEmitter
 from .scenic_emitter import ScenicEmitter, ScenicInitializer
 
 # =============================================================================
@@ -148,6 +148,6 @@ __all__ = [
     "Emitter",
     "ApplyResult",
     # Emitters
-    "TabletopEmitter",
+    "IndoorSafetyEmitter",
     "ScenicEmitter",
 ]

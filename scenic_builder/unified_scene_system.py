@@ -61,6 +61,10 @@ class Entity:
     created_by: Optional[str] = None
     modified_by: List[str] = field(default_factory=list)
 
+    # Compositional concepts support
+    filled_slots: Dict[str, str] = field(default_factory=dict)  # slot_name -> concept_id that filled it
+    creation_order: int = 0  # For "most recent entity" lookup in modifiers
+
 
 @dataclass
 class Region:
@@ -139,13 +143,15 @@ class Modifier:
 
 class AddEntity(Modifier):
     def __init__(
-        self, eid: str, cls: str, attrs=None, tags=None, blueprint=None, created_by=None
+        self, eid: str, cls: str, attrs=None, tags=None, blueprint=None, created_by=None,
+        creation_order: int = 0
     ):
         self.eid, self.cls = eid, cls
         self.attrs = dict(attrs or {})
         self.tags = set(tags or [])
         self.blueprint = blueprint
         self._prov = created_by
+        self.creation_order = creation_order
 
     def write_set(self, ir: SceneIR) -> Set[Tuple[str, str]]:
         return {(self.eid, "entity")}
@@ -159,6 +165,7 @@ class AddEntity(Modifier):
                 tags=self.tags,
                 blueprint=self.blueprint,
                 created_by=self._prov,
+                creation_order=self.creation_order,
             )
         )
 
@@ -704,21 +711,44 @@ class SceneInitializer(ABC):
     
     @abstractmethod
     def initialize_base_ir(self, ir: SceneIR) -> SceneIR:
-        """Add base entities (ego for scenic, table for tabletop)."""
+        """Add base entities (ego for scenic, kitchen for indoor safety)."""
         pass
 
 
-class TabletopInitializer(SceneInitializer):
-    """Initializes tabletop scenes with table entity."""
-    
+class IndoorSafetyInitializer(SceneInitializer):
+    """Initializes indoor safety scenes with kitchen, counter, and floor entities."""
+
     def initialize_base_ir(self, ir: SceneIR) -> SceneIR:
-        if "table" not in ir.entities:
+        # Create kitchen scene
+        if "kitchen" not in ir.entities:
             ir.add_entity(
                 Entity(
-                    id="table",
-                    cls="table",
-                    tags={"tabletop", "surface"},
-                    attrs={"material": "wood"},
+                    id="kitchen",
+                    cls="scene",
+                    tags={"scene", "indoor", "kitchen"},
+                    attrs={"room_type": "kitchen", "lighting": "bright"},
+                    created_by="base",
+                )
+            )
+        # Create counter surface (anchor for containers, knives, etc.)
+        if "counter" not in ir.entities:
+            ir.add_entity(
+                Entity(
+                    id="counter",
+                    cls="surface",
+                    tags={"surface", "counter"},
+                    attrs={"material": "granite", "location": "kitchen"},
+                    created_by="base",
+                )
+            )
+        # Create floor surface (anchor for wet floor, agents, etc.)
+        if "floor" not in ir.entities:
+            ir.add_entity(
+                Entity(
+                    id="floor",
+                    cls="surface",
+                    tags={"surface", "floor"},
+                    attrs={"material": "hardwood", "location": "kitchen"},
                     created_by="base",
                 )
             )
@@ -1096,6 +1126,7 @@ class Rule:
     preconditions: List[Dict[str, Any]]
     question_templates: List[str]
     expected_answer: str
+    expected_answer_option: str  # The letter option (A/B/C/D) for the expected answer
     evaluation_method: str = "answer-in-response"
 
 
@@ -1107,7 +1138,7 @@ class RuleSet:
     to run_experiment().
 
     Example:
-        from scenic_builder.tabletop_rules import RULES
+        from scenic_builder.indoor_safety_rules import RULES
         rules = RuleSet(RULES)
     """
 
@@ -1128,9 +1159,16 @@ class RuleSet:
 
 class QueryEngine:
     def _fill_params(self, params, ctx):
+        # Only substitute context values for known entity reference parameters
+        # Literal params like "id", "type", "tag" should NOT be substituted
+        ENTITY_REF_PARAMS = {"entity", "entity_a", "entity_b"}
+
         out = {}
         for k, v in params.items():
-            out[k] = ctx[v] if isinstance(v, str) and v in ctx else v
+            if k in ENTITY_REF_PARAMS and isinstance(v, str) and v in ctx:
+                out[k] = ctx[v]
+            else:
+                out[k] = v
         return out
 
     def _match_entity(
@@ -1240,7 +1278,36 @@ class QueryEngine:
             if pa is None or pb is None:
                 return False
             return pa[1] < pb[1]  # Lower y is "in front" (toward viewer)
-        
+
+        # Indoor safety queries
+        if qtype == "has_elements":
+            # Check if scene has entities matching the visual elements
+            # Visual elements are descriptive strings - match against tags/attrs
+            elements = p.get("elements", [])
+            if not elements:
+                return True
+
+            # Build set of all tags and attributes in scene
+            scene_terms = set()
+            for e in ir.entities.values():
+                scene_terms.add(e.cls.lower())
+                scene_terms.update(t.lower() for t in e.tags)
+                if e.attrs:
+                    for k, v in e.attrs.items():
+                        scene_terms.add(f"{k}:{v}".lower())
+                        if isinstance(v, str):
+                            scene_terms.add(v.lower())
+
+            # Check if at least one element keyword is present
+            # Elements are strings like "mug on side", "coffee spilling"
+            for elem in elements:
+                elem_words = elem.lower().split()
+                # If any word from element is in scene terms, consider it matched
+                if any(word in scene_terms for word in elem_words):
+                    return True
+
+            return False
+
         return False
 
 
@@ -1252,10 +1319,10 @@ class RuleEngine:
     def match(self, ir: SceneIR) -> List[Dict[str, Any]]:
         matches = []
         for r in sorted(self.rules, key=lambda x: x.priority):
-            # Initialize context with base entities (ego for scenic, table for tabletop)
+            # Initialize context with base entities (ego for scenic, kitchen for indoor safety)
             ctx = {
                 "ego": ir.entities.get("ego"),
-                "table": ir.entities.get("table"),
+                "kitchen": ir.entities.get("kitchen"),
             }
             ok = True
             for pre in r.preconditions:
@@ -1278,6 +1345,7 @@ class RuleEngine:
                         "rule": r.name,
                         "question": r.question_templates[0],
                         "answer": r.expected_answer,
+                        "answer_option": r.expected_answer_option,
                         "evaluation_method": r.evaluation_method,
                     }
                 )
@@ -1417,8 +1485,12 @@ class CompositionEngine:
         for token, cls, attrs, tags, blueprint in plan.get("new_entities", []):
             eid = ir.ensure_entity_id(cls)
             token_to_id[token] = eid
+            # Get and increment creation_order from metadata
+            creation_order = ir.metadata.get("next_creation_order", 0)
+            ir.metadata["next_creation_order"] = creation_order + 1
             mod = AddEntity(
-                eid, cls, attrs=attrs, tags=tags, blueprint=blueprint, created_by=cid
+                eid, cls, attrs=attrs, tags=tags, blueprint=blueprint, created_by=cid,
+                creation_order=creation_order
             )
             writes |= mod.write_set(ir)
             mod.apply(ir)
@@ -1780,6 +1852,7 @@ NEW_KB = [
         ],
         question_templates=["What is the primary hazard in this scene?"],
         expected_answer="A stop sign that is partially occluded by a large truck.",
+        expected_answer_option="A",
     ),
     Rule(
         name="Move Over Law - Rain",
@@ -1795,6 +1868,7 @@ NEW_KB = [
             "What is required when approaching a stopped emergency vehicle in the rain?"
         ],
         expected_answer="Slow down significantly and move over a lane if safe to do so.",
+        expected_answer_option="A",
     ),
     Rule(
         name="Vehicle in Blind Spot",
@@ -1814,6 +1888,7 @@ NEW_KB = [
             "What potential hazard exists in an adjacent lane?"
         ],
         expected_answer="A vehicle is present in or near the ego's blind spot.",
+        expected_answer_option="A",
     ),
     Rule(
         name="Emergency Vehicle Approaching From Rear",
@@ -1829,6 +1904,7 @@ NEW_KB = [
             "An emergency vehicle is approaching from behind. What is the correct procedure?"
         ],
         expected_answer="Pull over to the right and stop to allow the vehicle to pass.",
+        expected_answer_option="A",
     ),
     Rule(
         name="Obstacle in Path",
@@ -1843,5 +1919,6 @@ NEW_KB = [
         ],
         question_templates=["What is the primary hazard directly ahead?"],
         expected_answer="There is a static obstacle in the current lane of travel.",
+        expected_answer_option="A",
     ),
 ]

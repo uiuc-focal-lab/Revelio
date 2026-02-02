@@ -10,11 +10,11 @@ from scenic_builder.unified_scene_system import SceneIR, Entity, IRBuilder, Comp
 from scenic_builder.driving_concepts import (
     WeatherPreset,
     ConeAhead,
-    _PedestrianAheadBase,
+    PedestrianAhead,
+    PedestrianEntity,
     EmergencyVehicleAheadSimple,
 )
 from scenic_builder.scenic_emitter import ScenicEmitter, ScenicInitializer
-from scenic_builder.unified_scene_system import CapabilitySet
 
 
 def make_base_ir() -> SceneIR:
@@ -27,7 +27,7 @@ def make_base_ir() -> SceneIR:
 def make_engine() -> CompositionEngine:
     """Create a CompositionEngine for testing."""
     return CompositionEngine(
-        emitter=ScenicEmitter(CapabilitySet(has_road_direction=False)),
+        emitter=ScenicEmitter(),
         linter=Linter(),
         initializer=ScenicInitializer(),
     )
@@ -54,10 +54,10 @@ class TestWeatherPreset:
         assert weather_entities[0].attrs["preset"] == "MidRainyNoon"
 
 
-class TestPedestrianAheadBase:
+class TestPedestrianAhead:
     def test_instantiate_adds_pedestrian(self):
         ir = make_base_ir()
-        concept = _PedestrianAheadBase(id="ped1", name="Pedestrian Ahead")
+        concept = PedestrianAhead(id="ped1", name="Pedestrian Ahead")
         engine = make_engine()
 
         result = engine.apply_concept(concept, ir)
@@ -67,6 +67,29 @@ class TestPedestrianAheadBase:
         # Should have added a pedestrian
         peds = [e for e in ir.entities.values() if e.cls == "Pedestrian"]
         assert len(peds) == 1
+
+
+class TestPedestrianEntity:
+    """Tests for the new compositional PedestrianEntity concept."""
+
+    def test_instantiate_adds_pedestrian(self):
+        ir = make_base_ir()
+        # Initialize IR with scene initializer to get next_creation_order
+        initializer = ScenicInitializer()
+        initializer.initialize_base_ir(ir)
+
+        concept = PedestrianEntity(id="comp_ped")
+        engine = make_engine()
+
+        result = engine.apply_concept(concept, ir)
+
+        # Should have succeeded
+        assert result.success is True
+        # Should have added a pedestrian
+        peds = [e for e in ir.entities.values() if e.cls == "Pedestrian"]
+        assert len(peds) == 1
+        # Should have default tags
+        assert "entity/pedestrian" in peds[0].tags
 
 
 class TestEmergencyVehicleAheadSimple:
@@ -112,8 +135,13 @@ if __name__ == "__main__":
     t.test_instantiate_adds_weather_config()
     print("  OK")
 
-    print("Testing PedestrianAheadBase...")
-    t = TestPedestrianAheadBase()
+    print("Testing PedestrianAhead...")
+    t = TestPedestrianAhead()
+    t.test_instantiate_adds_pedestrian()
+    print("  OK")
+
+    print("Testing PedestrianEntity (compositional)...")
+    t = TestPedestrianEntity()
     t.test_instantiate_adds_pedestrian()
     print("  OK")
 

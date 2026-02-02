@@ -17,6 +17,7 @@ class SceneProposal:
     concept_map: Dict[str, "Concept"]
     question: str
     expected_answer: str
+    expected_answer_option: str  # The letter option (A/B/C/D)
     rule_name: str
     artifact: Optional[str] = None
 
@@ -122,15 +123,23 @@ class ExperimentResult:
 
 @dataclass
 class SearchConfig:
-    """Configuration for search algorithms."""
-    max_iterations: int = 100
-    n_samples: int = 5
-    top_k: int = 10
+    """Configuration for search algorithms.
+
+    Uses ADD-only search: concepts are only added, never removed or modified.
+    The state space forms a DAG, preventing cycles and redundant evaluation.
+    """
+    # Budget control
+    max_scenes: int = 200  # Total scenes (compositions) to evaluate
+    n_samples: int = 5     # VLM samples per scene
+    top_k: int = 10        # Top candidates to verify
     seed: Optional[int] = None
-    beam_width: int = 3
-    max_depth: int = 5
-    exploration_weight: float = 0.3
-    exploration_decay: float = 0.9
+
+    # Beam search - tuned for 200 scene budget (exploit > explore)
+    beam_width: int = 3          # Narrow beam for focused exploitation
+    max_depth: int = 4           # Max concepts per composition
+    probes_per_state: int = 5    # Concepts to try per beam state
+    diversity_lambda: float = 0.3  # Low diversity = more exploitation (0=greedy, 1=max diversity)
+    init_beam_multiplier: int = 2  # Initial beam = multiplier * beam_width, then MMR selects
 
 
 @dataclass
@@ -159,6 +168,8 @@ class ServerConfig:
 
     # VLM settings
     llm_name: str = "hf:google/gemma-3-4b-it"
+    vlm_quantization: str = "fp16"  # 'fp16', 'int8', or 'int4' for 4-bit
+    thinking_level: str = "minimal"  # Gemini 3: 'minimal', 'low', 'medium', 'high'
     output_root: str = "runs"
 
     # Image generator backend
@@ -170,4 +181,6 @@ class ServerConfig:
     carla_image: str = "carlasim/carla:0.9.12"
 
     def get_expected_emitter_type(self) -> str:
-        return {"carla": "ScenicEmitter", "image_generator": "TabletopEmitter"}.get(self.backend, "unknown")
+        """Get expected emitter type for backend. Returns 'unknown' to skip validation for image_generator."""
+        # image_generator backend accepts multiple emitters (IndoorSafetyEmitter, etc.)
+        return {"carla": "ScenicEmitter", "image_generator": "unknown"}.get(self.backend, "unknown")

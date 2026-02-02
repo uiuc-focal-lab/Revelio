@@ -1,63 +1,38 @@
 """
-Scenic Evaluation Server with GPU Pool Management.
+Scenic Evaluation Server.
 
 Supports two evaluation modes:
 - scenic: CARLA simulation → VLM
-- tabletop: Text → Image generation → VLM
+- image_gen: Text → Image generation → VLM (for indoor safety, etc.)
 
-GPU pools are initialized at startup based on environment variables:
-- VLM_DEVICES: Comma-separated GPU IDs for VLM (default: "0")
-- IMAGE_GEN_DEVICES: Comma-separated GPU IDs for image gen (default: "0")
+Each request creates its own workers for complete isolation.
+Configuration is loaded from environment variables at startup.
 
 Example:
     VLM_DEVICES=0,1 IMAGE_GEN_DEVICES=2,3 uvicorn scenic_eval.server:app --port 8000
 """
 
 import logging
-import multiprocessing
 import os
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Literal
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from .scenic_worker import run_scenic_worker
 from .server_config import ServerStartupConfig, ConfigurationError
-from .vlm_pool import VLMWorkerPool
-from .image_gen_pool import ImageGenWorkerPool
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("scenic_eval_service")
 
-app = FastAPI(title="Scenic Eval Service", version="0.5.0")
+app = FastAPI(title="Scenic Eval Service", version="0.6.0")
 
-# Global state
+# Global config only - no global workers
 _CONFIG: Optional[ServerStartupConfig] = None
-_VLM_POOL: Optional[VLMWorkerPool] = None
-_IMAGE_GEN_POOL: Optional[ImageGenWorkerPool] = None
-_SCENIC_CTX = multiprocessing.get_context("spawn")
-_SCENIC_IN_QUEUE = None
-_SCENIC_OUT_QUEUE = None
-_SCENIC_PROCESS = None
-
-
-def get_vlm_pool() -> VLMWorkerPool:
-    if _VLM_POOL is None:
-        raise HTTPException(500, "VLM pool not initialized")
-    return _VLM_POOL
-
-
-def get_image_gen_pool() -> ImageGenWorkerPool:
-    if _IMAGE_GEN_POOL is None:
-        raise HTTPException(500, "Image gen pool not initialized")
-    return _IMAGE_GEN_POOL
 
 
 @app.on_event("startup")
 def startup_event():
-    global _CONFIG, _VLM_POOL, _IMAGE_GEN_POOL
-    global _SCENIC_IN_QUEUE, _SCENIC_OUT_QUEUE, _SCENIC_PROCESS
+    global _CONFIG
 
     # Load config from environment
     _CONFIG = ServerStartupConfig.from_env()
@@ -70,55 +45,14 @@ def startup_event():
         raise RuntimeError(f"Server startup failed: {e}")
 
     logger.info(
-        f"Starting server with VLM devices={_CONFIG.vlm_devices}, "
+        f"Server ready with VLM devices={_CONFIG.vlm_devices}, "
         f"Image-gen devices={_CONFIG.image_gen_devices}"
     )
-
-    # Initialize VLM pool
-    _VLM_POOL = VLMWorkerPool(
-        num_workers=_CONFIG.total_vlm_workers,
-        available_gpus=_CONFIG.vlm_devices,
-    )
-    _VLM_POOL.start()
-    logger.info(f"VLM pool started: {_CONFIG.total_vlm_workers} workers")
-
-    # Initialize image gen pool
-    _IMAGE_GEN_POOL = ImageGenWorkerPool(
-        num_workers=_CONFIG.total_image_gen_workers,
-        available_gpus=_CONFIG.image_gen_devices,
-    )
-    _IMAGE_GEN_POOL.start()
-    logger.info(f"Image gen pool started: {_CONFIG.total_image_gen_workers} workers")
-
-    # Initialize scenic worker for CARLA mode
-    _SCENIC_IN_QUEUE = _SCENIC_CTX.Queue()
-    _SCENIC_OUT_QUEUE = _SCENIC_CTX.Queue()
-    _SCENIC_PROCESS = _SCENIC_CTX.Process(
-        target=run_scenic_worker,
-        args=(_SCENIC_IN_QUEUE, _SCENIC_OUT_QUEUE),
-        daemon=True,
-    )
-    _SCENIC_PROCESS.start()
-    logger.info("Scenic worker started")
+    logger.info("Workers will be created per-request for isolation")
 
 
 @app.on_event("shutdown")
 def shutdown_event():
-    global _VLM_POOL, _IMAGE_GEN_POOL
-
-    if _VLM_POOL is not None:
-        _VLM_POOL.shutdown()
-        _VLM_POOL = None
-
-    if _IMAGE_GEN_POOL is not None:
-        _IMAGE_GEN_POOL.shutdown()
-        _IMAGE_GEN_POOL = None
-
-    if _SCENIC_IN_QUEUE is not None:
-        _SCENIC_IN_QUEUE.put({"cmd": "shutdown"})
-    if _SCENIC_PROCESS is not None:
-        _SCENIC_PROCESS.join(timeout=5)
-
     logger.info("Server shutdown complete")
 
 
@@ -127,14 +61,15 @@ def shutdown_event():
 class RunRequest(BaseModel):
     """Evaluation request."""
     # Mode selection
-    eval_mode: Literal["scenic", "tabletop"] = Field(
+    eval_mode: Literal["scenic", "image_gen"] = Field(
         "scenic",
-        description="'scenic' uses CARLA, 'tabletop' uses text→image."
+        description="'scenic' uses CARLA, 'image_gen' uses text→image generation."
     )
 
     # Common fields
     prompt: str
     expected_answer: str
+    expected_answer_option: str = Field(..., description="The expected answer option letter (A/B/C/D)")
     llm_name: str
     n_samples: Optional[int] = Field(None, description="Number of stochastic samples")
     num_examples: int = 5  # Legacy, use n_samples
@@ -148,6 +83,7 @@ class RunRequest(BaseModel):
     temperature: float = Field(0.7, description="Sampling temperature")
     top_k: int = Field(50, description="Top-k sampling")
     max_new_tokens: int = Field(128, description="Max tokens to generate")
+    thinking_level: str = Field("minimal", description="Gemini 3 thinking level: 'minimal', 'low', 'medium', 'high'")
 
     # Evaluation
     evaluation_method: str = Field("answer-in-response")
@@ -155,11 +91,14 @@ class RunRequest(BaseModel):
     concept_statements: Optional[List[Dict[str, Any]]] = Field(
         None, description="Concept pos/neg statements for understanding eval"
     )
+    concept_ids: Optional[List[str]] = Field(
+        None, description="List of concept IDs for tracking/logging"
+    )
 
     # Output
     output_root: str = "runs"
 
-    # Tabletop mode
+    # Image generation mode (indoor safety, etc.)
     scene_description: Optional[str] = Field(None, description="Text scene description")
     image_generator: str = Field("placeholder", description="Image generator type")
     image_generator_model: Optional[str] = Field(None, description="Model ID override")
@@ -214,45 +153,40 @@ class RunResult(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
-    vlm_pool: Dict[str, Any]
-    image_gen_pool: Dict[str, Any]
     config: Dict[str, Any]
 
 
 @app.get("/health", response_model=HealthResponse)
 def health():
-    """Health check with pool status."""
+    """Health check with config status."""
     return HealthResponse(
         status="ok",
-        vlm_pool={
-            "workers": _VLM_POOL.num_workers if _VLM_POOL else 0,
-            "devices": _CONFIG.vlm_devices if _CONFIG else [],
-            "gpu_usage": _VLM_POOL.get_gpu_usage() if _VLM_POOL else {},
-        },
-        image_gen_pool={
-            "workers": _IMAGE_GEN_POOL.num_workers if _IMAGE_GEN_POOL else 0,
-            "devices": _CONFIG.image_gen_devices if _CONFIG else [],
-        },
         config={
             "vlm_devices": _CONFIG.vlm_devices if _CONFIG else [],
             "image_gen_devices": _CONFIG.image_gen_devices if _CONFIG else [],
+            "vlm_workers_per_device": _CONFIG.vlm_workers_per_device if _CONFIG else 0,
+            "image_gen_workers_per_device": _CONFIG.image_gen_workers_per_device if _CONFIG else 0,
+            "vlm_python_path": _CONFIG.vlm_python_path if _CONFIG else None,
         },
     )
 
 
 @app.post("/run_scenic_eval", response_model=RunResult)
 def run_scenic_eval(req: RunRequest):
-    """Run evaluation using the appropriate backend."""
+    """Run evaluation using the appropriate backend.
+
+    Each request creates its own workers (VLM pool, scenic worker, etc.)
+    for complete isolation. Workers are cleaned up when request completes.
+    """
     from .evaluation_backend import get_backend_for_request
+
+    if _CONFIG is None:
+        raise HTTPException(500, "Server not initialized")
 
     try:
         logger.info(f"Request: eval_mode={req.eval_mode}, n_samples={req.effective_n_samples}")
 
-        backend = get_backend_for_request(
-            req,
-            vlm_pool=get_vlm_pool(),
-            image_gen_pool=get_image_gen_pool(),
-        )
+        backend = get_backend_for_request(req, config=_CONFIG)
         return backend.run(req)
 
     except HTTPException:
@@ -279,6 +213,8 @@ def main():
     if args.default_vlm_model:
         os.environ["DEFAULT_VLM_MODEL"] = args.default_vlm_model
     os.environ["DEFAULT_IMAGE_GENERATOR"] = args.default_image_generator
+    if args.vlm_python_path:
+        os.environ["VLM_PYTHON_PATH"] = args.vlm_python_path
 
     uvicorn.run(
         "scenic_eval.server:app",

@@ -3,9 +3,9 @@ ExperimentRunner - Orchestrates adversarial scene generation.
 
 Usage:
     runner = ExperimentRunner(
-        concepts=get_tabletop_concepts(),
-        rules=TABLETOP_RULES,
-        emitter=TabletopEmitter(),
+        concepts=get_indoor_safety_concepts(),
+        rules=INDOOR_SAFETY_RULES,
+        emitter=IndoorSafetyEmitter(),
         server_config=ServerConfig(endpoint="http://localhost:8000/run_scenic_eval"),
     )
     result = runner.run()
@@ -31,6 +31,8 @@ from scenic_builder.search import create_search_algorithm
 from scenic_builder.unified_scene_system import (
     CompositionEngine, Concept, Emitter, Linter, Rule, RuleEngine, SceneIR,
 )
+from scenic_builder.scenic_emitter import ScenicInitializer
+from scenic_builder.unified_scene_system import IndoorSafetyInitializer
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +63,7 @@ class ExperimentRunner:
         search_config: Optional[SearchConfig] = None,
         verification_config: Optional[VerificationConfig] = None,
         algorithm: str = "beam",
+        dry_run: bool = False,
     ):
         self.concepts = concepts
         self.rules = rules
@@ -69,6 +72,7 @@ class ExperimentRunner:
         self.search_config = search_config or SearchConfig()
         self.verification_config = verification_config or VerificationConfig()
         self.algorithm_name = algorithm
+        self.dry_run = dry_run
 
         self.knowledge_bank: Optional[KnowledgeBank] = None
         self.rule_engine: Optional[RuleEngine] = None
@@ -116,15 +120,16 @@ class ExperimentRunner:
                 f"(expected {expected})"
             )
 
-        self._check_server_reachable()
+        if not self.dry_run:
+            self._check_server_reachable()
 
     def _check_server_reachable(self) -> None:
         """Check if server is reachable."""
         endpoint = self.server_config.endpoint
         try:
             parsed = urlparse(endpoint)
-            base_url = f"{parsed.scheme}://{parsed.netloc}"
-            req = request.Request(base_url, method="GET")
+            health_url = f"{parsed.scheme}://{parsed.netloc}/health"
+            req = request.Request(health_url, method="GET")
             req.add_header("User-Agent", "ExperimentRunner/1.0")
             with request.urlopen(req, timeout=5):
                 pass
@@ -140,18 +145,34 @@ class ExperimentRunner:
         """Initialize internal components."""
         self.knowledge_bank = KnowledgeBank()
         self.rule_engine = RuleEngine(self.rules)
+
+        # Select initializer based on backend
+        if self.server_config.backend == "carla":
+            initializer = ScenicInitializer()
+        else:
+            # image_generator backend uses IndoorSafetyInitializer
+            initializer = IndoorSafetyInitializer()
+
         self.composition_engine = CompositionEngine(
             emitter=self.emitter,
             linter=Linter(),
             rule_engine=self.rule_engine,
+            initializer=initializer,
         )
 
-        from scenic_builder.evaluator import Evaluator
-        self.evaluator = Evaluator(
-            server_config=self.server_config,
-            emitter=self.emitter,
-            knowledge_bank=self.knowledge_bank,
-        )
+        from scenic_builder.evaluator import Evaluator, MockEvaluator
+        if self.dry_run:
+            self.evaluator = MockEvaluator(
+                server_config=self.server_config,
+                emitter=self.emitter,
+                knowledge_bank=self.knowledge_bank,
+            )
+        else:
+            self.evaluator = Evaluator(
+                server_config=self.server_config,
+                emitter=self.emitter,
+                knowledge_bank=self.knowledge_bank,
+            )
 
         self.search = create_search_algorithm(
             algorithm=self.algorithm_name,
@@ -261,9 +282,10 @@ class ExperimentRunner:
                 scene_ir=ir,
                 concept_ids=applied,
                 concept_map={c.id: c for c in selected if c.id in applied},
-                question=m.get("question", ""),
-                expected_answer=m.get("answer", ""),
-                rule_name=m.get("rule", "baseline"),
+                question=m["question"],
+                expected_answer=m["answer"],
+                expected_answer_option=m["answer_option"],
+                rule_name=m["rule"],
             )
         return None
 

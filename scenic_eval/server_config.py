@@ -31,6 +31,7 @@ class ServerStartupConfig:
     default_image_generator: str = "placeholder"
     port: int = 8000
     host: str = "0.0.0.0"
+    vlm_python_path: Optional[str] = None  # Custom Python for VLM workers
 
     @property
     def total_vlm_workers(self) -> int:
@@ -92,6 +93,7 @@ class ServerStartupConfig:
             default_image_generator=os.environ.get("DEFAULT_IMAGE_GENERATOR", "placeholder"),
             port=int(os.environ.get("PORT", "8000")),
             host=os.environ.get("HOST", "0.0.0.0"),
+            vlm_python_path=os.environ.get("VLM_PYTHON_PATH"),
         )
 
     @classmethod
@@ -111,6 +113,7 @@ class ServerStartupConfig:
             default_image_generator=args.default_image_generator,
             port=args.port,
             host=args.host,
+            vlm_python_path=getattr(args, 'vlm_python_path', None),
         )
 
 
@@ -147,6 +150,10 @@ def add_server_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--host", type=str, default="0.0.0.0",
         help="Server host"
+    )
+    parser.add_argument(
+        "--vlm-python-path", type=str, default=None,
+        help="Path to Python interpreter for VLM workers (for using a different env)"
     )
 
 
