@@ -208,12 +208,8 @@ class SearchAlgorithm(ABC):
         return unique
 
     def _track_candidate(self, result: ProposalResult) -> None:
-        """Track result as a potential candidate."""
+        """Track result as a potential candidate. Stores ALL results for statistical analysis."""
         self.candidates.append(result)
-        # Keep only top 2*K to limit memory
-        if len(self.candidates) > 2 * self.config.top_k:
-            self.candidates.sort(key=lambda r: r.mean_failure, reverse=True)
-            self.candidates = self.candidates[: self.config.top_k]
 
     def _build_scene(
         self,

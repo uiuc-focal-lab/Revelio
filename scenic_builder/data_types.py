@@ -119,6 +119,7 @@ class ExperimentResult:
     verified_candidates: List[VerifiedCandidate]
     baseline_failure: Optional[float] = None
     knowledge_bank_summary: Dict[str, Any] = field(default_factory=dict)
+    comprehensive: Optional[Dict[str, Any]] = None  # Full stats with all p-values
 
 
 @dataclass
@@ -130,8 +131,9 @@ class SearchConfig:
     """
     # Budget control
     max_scenes: int = 200  # Total scenes (compositions) to evaluate
-    n_samples: int = 5     # VLM samples per scene
-    top_k: int = 10        # Top candidates to verify
+    n_samples: int = 5     # VLM samples per scene (phase 1)
+    top_k: int = 10        # Top candidates for phase 2 verification
+    phase2_samples: int = 20  # VLM samples per top-k scene (phase 2)
     seed: Optional[int] = None
 
     # Beam search - tuned for 200 scene budget (exploit > explore)
@@ -144,11 +146,76 @@ class SearchConfig:
 
 @dataclass
 class VerificationConfig:
-    """Configuration for Phase 2 verification."""
+    """Configuration for Phase 2 verification (deprecated - use SearchConfig)."""
     enabled: bool = True
-    n_samples: int = 30
+    n_samples: int = 20  # Updated default
     baseline_scenes: int = 30
     significance_level: float = 0.05
+
+
+@dataclass
+class SceneStats:
+    """Statistical results for one scene."""
+    concept_ids: List[str]
+    rule_name: str
+    failures: int
+    samples: int
+    rate: float
+    binomial_p: float
+    fisher_p: float
+
+
+@dataclass
+class Phase1Summary:
+    """Summary statistics for phase 1 (all scenes)."""
+    total_scenes: int
+    total_samples: int
+    background_rate: float
+    # Counts at different thresholds
+    significant_p05_binomial: int
+    significant_p01_binomial: int
+    significant_p001_binomial: int
+    significant_p05_fisher: int
+    significant_p01_fisher: int
+    significant_p001_fisher: int
+    significant_fdr05_binomial: int
+    significant_fdr05_fisher: int
+
+
+@dataclass
+class Phase2SceneStats(SceneStats):
+    """Extended stats for phase 2 scenes (includes phase 1 data)."""
+    phase1_failures: int = 0
+    phase1_samples: int = 0
+    phase1_rate: float = 0.0
+    mannwhitney_stat: Optional[float] = None
+    mannwhitney_p: Optional[float] = None
+
+
+@dataclass
+class Phase2Summary:
+    """Summary statistics for phase 2 (top-k verification)."""
+    scenes_tested: int
+    # Counts at different thresholds
+    verified_p05_binomial: int
+    verified_p01_binomial: int
+    verified_p001_binomial: int
+    verified_p05_fisher: int
+    verified_p01_fisher: int
+    verified_p001_fisher: int
+    verified_fdr05_binomial: int
+    verified_fdr05_fisher: int
+
+
+@dataclass
+class ComprehensiveResults:
+    """Full experiment results with all statistics."""
+    config: Dict[str, Any]
+    background: Dict[str, Any]  # {total_failures, total_samples, rate}
+    phase1: Dict[str, Any]  # {summary: Phase1Summary, scenes: List[SceneStats]}
+    phase2: Dict[str, Any]  # {summary: Phase2Summary, scenes: List[Phase2SceneStats]}
+    algorithm_name: str
+    timestamp: str
 
 
 @dataclass

@@ -63,7 +63,7 @@ from scenic_builder.search import RandomSearch, BeamSearch
 from scenic_builder.evaluator import Evaluator
 from scenic_builder.knowledge_bank import KnowledgeBank
 from scenic_builder import ExperimentRunner
-from results_io import save_phase1_results, load_phase1_results
+from examples.results_io import save_phase1_results, load_phase1_results
 
 logger = logging.getLogger(__name__)
 
@@ -82,8 +82,10 @@ SERVER_CONFIG = ServerConfig(
 
 SEARCH_CONFIG = SearchConfig(
     # General
-    n_samples=5,          # VLM samples per scene
-    top_k=10,             # Top candidates to verify
+    max_scenes=200,       # Total scenes to evaluate in Phase 1
+    n_samples=5,          # VLM samples per scene in Phase 1
+    top_k=10,             # Top candidates for Phase 2 verification
+    phase2_samples=20,    # VLM samples per scene in Phase 2
     seed=None,            # Random seed (None = random)
 
     # Beam search
@@ -93,9 +95,10 @@ SEARCH_CONFIG = SearchConfig(
     diversity_lambda=0.6, # MMR penalty (0=greedy, 1=max diversity)
 )
 
+# Deprecated - use SEARCH_CONFIG.phase2_samples instead
 VERIFICATION_CONFIG = VerificationConfig(
-    n_samples=20,           # Samples per candidate in Phase 2
-    baseline_scenes=50,     # Random scenes for baseline
+    n_samples=20,           # Use SEARCH_CONFIG.phase2_samples instead
+    baseline_scenes=50,     # Random scenes for baseline (legacy)
     significance_level=0.05,
 )
 
@@ -253,7 +256,7 @@ def run_phase2(concepts, rules, emitter, candidates):
     print(f"\n=== Phase 2: Verification ===")
     print(f"Candidates: {len(candidates)} | Top-K: {SEARCH_CONFIG.top_k}")
     print(f"Baseline scenes: {VERIFICATION_CONFIG.baseline_scenes}")
-    print(f"Verification samples: {VERIFICATION_CONFIG.n_samples}")
+    print(f"Verification samples: {SEARCH_CONFIG.phase2_samples}")
     print(f"Significance level: {VERIFICATION_CONFIG.significance_level}\n")
 
     # Setup components
@@ -276,7 +279,7 @@ def run_phase2(concepts, rules, emitter, candidates):
     # Create RandomSearch for baseline
     baseline_config = SearchConfig(
         max_iterations=VERIFICATION_CONFIG.baseline_scenes * 2,
-        n_samples=VERIFICATION_CONFIG.n_samples,
+        n_samples=SEARCH_CONFIG.phase2_samples,
     )
     random_search = RandomSearch(
         config=baseline_config,
@@ -288,7 +291,7 @@ def run_phase2(concepts, rules, emitter, candidates):
     print("Computing baseline failure rate...")
     baseline, baseline_total = compute_baseline(
         evaluator, random_search, concepts, composition_engine,
-        VERIFICATION_CONFIG.baseline_scenes, VERIFICATION_CONFIG.n_samples
+        VERIFICATION_CONFIG.baseline_scenes, SEARCH_CONFIG.phase2_samples
     )
     print(f"  Baseline: {baseline:.1%} ({baseline_total} samples)\n")
 
@@ -299,7 +302,7 @@ def run_phase2(concepts, rules, emitter, candidates):
     print("Verifying candidates...")
     verified = []
     for i, c in enumerate(top_candidates):
-        result = reevaluate_proposal(evaluator, c.proposal, VERIFICATION_CONFIG.n_samples)
+        result = reevaluate_proposal(evaluator, c.proposal, SEARCH_CONFIG.phase2_samples)
         if result is None:
             print(f"  [{i+1}] SKIP - evaluation failed")
             continue

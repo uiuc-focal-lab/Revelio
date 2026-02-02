@@ -117,19 +117,19 @@ SERVER_CONFIG = ServerConfig(
     output_root=OUTPUT_ROOT,
 )
 
-# Phase 1: Search config
+# Search config (Phase 1 + Phase 2)
 SEARCH_CONFIG = SearchConfig(
-    max_scenes=200,           # N scenes per algorithm
-    n_samples=5,              # k VLM calls per scene in Phase 1
-    top_k=5,                  # K scenes to verify
+    max_scenes=200,           # N scenes per algorithm in Phase 1
+    n_samples=5,              # VLM samples per scene in Phase 1
+    top_k=10,                 # K top scenes for Phase 2 verification
+    phase2_samples=20,        # VLM samples per scene in Phase 2
     beam_width=3,
     max_depth=4,
     probes_per_state=5,
     diversity_lambda=0.3,
 )
 
-# Phase 2: Verification config
-VERIFICATION_SAMPLES = 50     # VLM calls per scene in Phase 2
+# P-value threshold for significance (results report multiple thresholds)
 SIGNIFICANCE_LEVEL = 0.05
 
 # Algorithms to compare
@@ -338,7 +338,7 @@ def run_phase2_verification(
     Verify top-K scenes with more samples.
 
     For each scene:
-    - Run VERIFICATION_SAMPLES VLM calls
+    - Run SEARCH_CONFIG.phase2_samples VLM calls
     - Binomial test: P(X >= x | n, p=background_rate)
     - Fisher's exact: compare to background counts
     - Mark as verified if p < SIGNIFICANCE_LEVEL
@@ -353,8 +353,8 @@ def run_phase2_verification(
             base_rate = scene.phase1_rate
             noise = random.gauss(0, 0.1)
             sim_rate = max(0, min(1, base_rate + noise))
-            failures = int(sim_rate * VERIFICATION_SAMPLES)
-            samples = VERIFICATION_SAMPLES
+            failures = int(sim_rate * SEARCH_CONFIG.phase2_samples)
+            samples = SEARCH_CONFIG.phase2_samples
         else:
             # Actually re-evaluate the scene with more samples
             if scene.proposal is None:
@@ -367,7 +367,7 @@ def run_phase2_verification(
             # Create eval request with higher sample count
             eval_request = EvalRequest(
                 proposals=[scene.proposal],
-                n_samples=VERIFICATION_SAMPLES,
+                n_samples=SEARCH_CONFIG.phase2_samples,
             )
 
             # Evaluate
@@ -378,19 +378,19 @@ def run_phase2_verification(
                     if pr.server_error or pr.all_parse_errors:
                         logger.warning(f"Scene {i+1} evaluation failed: {pr.error_message}")
                         # Fall back to Phase 1 estimate
-                        failures = int(scene.phase1_rate * VERIFICATION_SAMPLES)
-                        samples = VERIFICATION_SAMPLES
+                        failures = int(scene.phase1_rate * SEARCH_CONFIG.phase2_samples)
+                        samples = SEARCH_CONFIG.phase2_samples
                     else:
                         failures = int(pr.mean_failure * pr.n_samples)
                         samples = pr.n_samples
                 else:
                     logger.warning(f"Scene {i+1} returned no results")
-                    failures = int(scene.phase1_rate * VERIFICATION_SAMPLES)
-                    samples = VERIFICATION_SAMPLES
+                    failures = int(scene.phase1_rate * SEARCH_CONFIG.phase2_samples)
+                    samples = SEARCH_CONFIG.phase2_samples
             except Exception as e:
                 logger.warning(f"Scene {i+1} evaluation error: {e}")
-                failures = int(scene.phase1_rate * VERIFICATION_SAMPLES)
-                samples = VERIFICATION_SAMPLES
+                failures = int(scene.phase1_rate * SEARCH_CONFIG.phase2_samples)
+                samples = SEARCH_CONFIG.phase2_samples
 
         rate = failures / samples if samples > 0 else 0
 
@@ -552,7 +552,7 @@ def save_partial_results(
         "config": {
             "max_scenes": SEARCH_CONFIG.max_scenes,
             "phase1_samples": SEARCH_CONFIG.n_samples,
-            "phase2_samples": VERIFICATION_SAMPLES,
+            "phase2_samples": SEARCH_CONFIG.phase2_samples,
             "top_k": SEARCH_CONFIG.top_k,
             "model": SERVER_CONFIG.llm_name,
         },
@@ -626,7 +626,7 @@ def main():
     print("DRIVING VLM ADVERSARIAL SEARCH EXPERIMENT")
     print(f"{'='*60}")
     print(f"Phase 1: {SEARCH_CONFIG.max_scenes} scenes × {SEARCH_CONFIG.n_samples} samples per algo")
-    print(f"Phase 2: Top-{SEARCH_CONFIG.top_k} × {VERIFICATION_SAMPLES} samples for verification")
+    print(f"Phase 2: Top-{SEARCH_CONFIG.top_k} × {SEARCH_CONFIG.phase2_samples} samples for verification")
     print(f"Model: {SERVER_CONFIG.llm_name}")
     print(f"Algorithms: {ALGORITHMS}")
     if args.dry_run:
@@ -708,7 +708,7 @@ def main():
         "config": {
             "max_scenes": SEARCH_CONFIG.max_scenes,
             "phase1_samples": SEARCH_CONFIG.n_samples,
-            "phase2_samples": VERIFICATION_SAMPLES,
+            "phase2_samples": SEARCH_CONFIG.phase2_samples,
             "top_k": SEARCH_CONFIG.top_k,
             "significance_level": SIGNIFICANCE_LEVEL,
             "model": SERVER_CONFIG.llm_name,
