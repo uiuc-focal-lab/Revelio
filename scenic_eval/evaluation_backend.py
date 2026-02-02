@@ -826,6 +826,8 @@ class ScenicBackend(EvaluationBackend):
                         "raw_response": "",
                         "kept_frame": None,
                     })
+                    # Clean up zombie process
+                    scenic_proc.join(timeout=1)
                     scenic_done = True  # Exit the loop
                 continue
 
