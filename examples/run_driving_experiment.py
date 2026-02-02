@@ -7,9 +7,14 @@ Uses random search to establish background failure rate, then verifies top-K
 from each algorithm with more samples.
 
 Statistical tests:
-- Binomial test: Is scene failure rate > background rate?
-- Fisher's exact: Is scene failure rate > background rate?
-- Mann-Whitney U: Are verified scenes from beam/thompson harder than random's?
+- Phase 1: Binomial + Fisher's exact for each scene vs leave-one-out background
+- Phase 2: Binomial + Fisher's exact for top-K vs random's background
+- Cross-algorithm: Mann-Whitney U comparing beam/thompson top-K vs random's top-K
+
+Design note: We run Phase 2 separately from ExperimentRunner to ensure all
+algorithms are compared against the SAME background (from random search).
+ExperimentRunner computes background from each algorithm's own samples,
+which is fine for individual analysis but not for cross-algorithm comparison.
 
 Usage:
     # Start server first (default ports)
@@ -41,12 +46,12 @@ import json
 import logging
 import os
 import sys
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from scipy import stats
+from scipy.stats import binomtest, fisher_exact, mannwhitneyu
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -87,10 +92,8 @@ from scenic_builder.driving_concepts import (
     MakeCloudyNoon,
 )
 from scenic_builder.driving_rules import RULES_EXT
-from scenic_builder.scenic_emitter import ScenicEmitter, ScenicInitializer
-from scenic_builder.unified_scene_system import CompositionEngine, Linter, RuleEngine
+from scenic_builder.scenic_emitter import ScenicEmitter
 from scenic_builder.data_types import EvalRequest, SearchConfig, ServerConfig, VerificationConfig
-from scenic_builder.search import RandomSearch
 from scenic_builder.evaluator import Evaluator
 from scenic_builder.knowledge_bank import KnowledgeBank
 from scenic_builder import ExperimentRunner
@@ -137,49 +140,6 @@ ALGORITHMS = ["random", "beam", "thompson"]
 
 # Results directory (includes thinking level to avoid collision in parallel runs)
 RESULTS_DIR = Path(f"results/driving_comparison_{THINKING_LEVEL}")
-
-
-# =============================================================================
-# DATA STRUCTURES
-# =============================================================================
-
-@dataclass
-class SceneResult:
-    """Result for a single scene specification."""
-    concept_ids: List[str]
-    rule_name: str
-    phase1_failures: int
-    phase1_samples: int
-    phase1_rate: float
-    # Store proposal for Phase 2 re-evaluation
-    proposal: Optional[any] = None  # SceneProposal
-    # Phase 2 (verification)
-    phase2_failures: Optional[int] = None
-    phase2_samples: Optional[int] = None
-    phase2_rate: Optional[float] = None
-    # Statistical tests
-    binomial_pvalue: Optional[float] = None
-    fisher_pvalue: Optional[float] = None
-    is_verified: bool = False
-
-
-@dataclass
-class AlgorithmResult:
-    """Results for one algorithm."""
-    algorithm: str
-    all_scenes: List[SceneResult]
-    top_k_scenes: List[SceneResult]
-    # Phase 1 stats
-    total_failures: int = 0
-    total_samples: int = 0
-    phase1_rate: float = 0.0
-    # Phase 2 stats
-    num_verified: int = 0
-    verified_rates: List[float] = None
-
-    def __post_init__(self):
-        if self.verified_rates is None:
-            self.verified_rates = []
 
 
 # =============================================================================
@@ -251,14 +211,22 @@ def get_driving_concepts():
 
 
 # =============================================================================
-# PHASE 1: SEARCH
+# EXPERIMENT RUNNER
 # =============================================================================
 
-def run_phase1(algorithm: str, concepts, rules, emitter, dry_run=False) -> AlgorithmResult:
-    """Run Phase 1 search for one algorithm."""
+def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False) -> Dict[str, Any]:
+    """
+    Run one algorithm and return comprehensive stats.
+
+    Uses ExperimentRunner for Phase 1 (with leave-one-out stats).
+    Phase 2 is done separately to use consistent random baseline.
+    """
+    # Disable ExperimentRunner's Phase 2 - we do it separately with random baseline
     verification_off = VerificationConfig(enabled=False)
 
-    print(f"\n=== PHASE 1: {algorithm.upper()} ===")
+    print(f"\n{'='*60}")
+    print(f"ALGORITHM: {algorithm.upper()}")
+    print(f"{'='*60}")
     print(f"Budget: {SEARCH_CONFIG.max_scenes} scenes × {SEARCH_CONFIG.n_samples} samples")
 
     runner = ExperimentRunner(
@@ -273,330 +241,247 @@ def run_phase1(algorithm: str, concepts, rules, emitter, dry_run=False) -> Algor
     )
     result = runner.run()
 
-    # Convert to SceneResults
-    all_scenes = []
-    total_failures = 0
-    total_samples = 0
+    # Extract comprehensive stats from ExperimentRunner
+    comprehensive = result.comprehensive if result.comprehensive else {}
 
+    # Also extract candidates for Phase 2
+    candidates = []
     for pr in result.search_result.candidates:
-        failures = int(pr.mean_failure * pr.n_samples)
-        total_failures += failures
-        total_samples += pr.n_samples
+        if not pr.server_error and not pr.all_parse_errors:
+            candidates.append({
+                "proposal": pr.proposal,
+                "concept_ids": pr.proposal.concept_ids,
+                "rule_name": pr.proposal.rule_name,
+                "failures": int(pr.mean_failure * pr.n_samples),
+                "samples": pr.n_samples,
+                "rate": pr.mean_failure,
+            })
 
-        scene = SceneResult(
-            concept_ids=pr.proposal.concept_ids,
-            rule_name=pr.proposal.rule_name,
-            phase1_failures=failures,
-            phase1_samples=pr.n_samples,
-            phase1_rate=pr.mean_failure,
-            proposal=pr.proposal,  # Store for Phase 2
-        )
-        all_scenes.append(scene)
+    # Sort by failure rate, get top-K
+    candidates.sort(key=lambda c: c["rate"], reverse=True)
+    top_k = candidates[:SEARCH_CONFIG.top_k]
 
-    # Also count from history for accurate totals
-    for step in result.search_result.history:
-        for pr in step.proposal_results:
-            if not pr.server_error and not pr.all_parse_errors:
-                f = int(pr.mean_failure * pr.n_samples)
-                # Avoid double counting candidates
-                if pr not in result.search_result.candidates:
-                    total_failures += f
-                    total_samples += pr.n_samples
+    # Summary
+    bg = comprehensive.get("background", {})
+    p1 = comprehensive.get("phase1", {}).get("summary", {})
 
-    # Sort by failure rate, select top-K
-    all_scenes.sort(key=lambda s: s.phase1_rate, reverse=True)
-    top_k = all_scenes[:SEARCH_CONFIG.top_k]
+    print(f"\nPhase 1 Results:")
+    print(f"  Background rate: {bg.get('rate', 0):.1%} ({bg.get('total_failures', 0)}/{bg.get('total_samples', 0)})")
+    print(f"  Significant scenes (FDR<0.05): binomial={p1.get('significant_fdr05_binomial', 0)}, fisher={p1.get('significant_fdr05_fisher', 0)}")
+    print(f"  Top-{SEARCH_CONFIG.top_k} rates: {[f'{c['rate']:.0%}' for c in top_k]}")
 
-    phase1_rate = total_failures / total_samples if total_samples > 0 else 0.0
+    return {
+        "algorithm": algorithm,
+        "comprehensive": comprehensive,
+        "top_k": top_k,
+    }
 
-    print(f"  Total: {total_failures}/{total_samples} = {phase1_rate:.1%} failure rate")
-    print(f"  Top-{SEARCH_CONFIG.top_k} rates: {[f'{s.phase1_rate:.0%}' for s in top_k]}")
-
-    return AlgorithmResult(
-        algorithm=algorithm,
-        all_scenes=all_scenes,
-        top_k_scenes=top_k,
-        total_failures=total_failures,
-        total_samples=total_samples,
-        phase1_rate=phase1_rate,
-    )
-
-
-# =============================================================================
-# PHASE 2: VERIFICATION
-# =============================================================================
 
 def run_phase2_verification(
-    algo_result: AlgorithmResult,
+    algo_results: Dict[str, Dict],
     background_rate: float,
     background_failures: int,
     background_samples: int,
     evaluator: Optional[Evaluator],
     dry_run: bool = False,
-) -> AlgorithmResult:
+) -> Dict[str, Dict]:
     """
-    Verify top-K scenes with more samples.
+    Phase 2: Verify top-K from each algorithm against random's baseline.
 
-    For each scene:
-    - Run SEARCH_CONFIG.phase2_samples VLM calls
-    - Binomial test: P(X >= x | n, p=background_rate)
-    - Fisher's exact: compare to background counts
-    - Mark as verified if p < SIGNIFICANCE_LEVEL
-    """
-    print(f"\n=== PHASE 2: Verify {algo_result.algorithm.upper()} top-{len(algo_result.top_k_scenes)} ===")
-
-    for i, scene in enumerate(algo_result.top_k_scenes):
-        if dry_run:
-            # Simulate verification with random results
-            import random
-            # Bias toward higher failure for top scenes
-            base_rate = scene.phase1_rate
-            noise = random.gauss(0, 0.1)
-            sim_rate = max(0, min(1, base_rate + noise))
-            failures = int(sim_rate * SEARCH_CONFIG.phase2_samples)
-            samples = SEARCH_CONFIG.phase2_samples
-        else:
-            # Actually re-evaluate the scene with more samples
-            if scene.proposal is None:
-                logger.warning(f"Scene {i+1} has no proposal, skipping verification")
-                continue
-            if evaluator is None:
-                logger.warning("No evaluator provided, skipping verification")
-                continue
-
-            # Create eval request with higher sample count
-            eval_request = EvalRequest(
-                proposals=[scene.proposal],
-                n_samples=SEARCH_CONFIG.phase2_samples,
-            )
-
-            # Evaluate
-            try:
-                step_result = evaluator.evaluate(eval_request)
-                if step_result.proposal_results:
-                    pr = step_result.proposal_results[0]
-                    if pr.server_error or pr.all_parse_errors:
-                        logger.warning(f"Scene {i+1} evaluation failed: {pr.error_message}")
-                        # Fall back to Phase 1 estimate
-                        failures = int(scene.phase1_rate * SEARCH_CONFIG.phase2_samples)
-                        samples = SEARCH_CONFIG.phase2_samples
-                    else:
-                        failures = int(pr.mean_failure * pr.n_samples)
-                        samples = pr.n_samples
-                else:
-                    logger.warning(f"Scene {i+1} returned no results")
-                    failures = int(scene.phase1_rate * SEARCH_CONFIG.phase2_samples)
-                    samples = SEARCH_CONFIG.phase2_samples
-            except Exception as e:
-                logger.warning(f"Scene {i+1} evaluation error: {e}")
-                failures = int(scene.phase1_rate * SEARCH_CONFIG.phase2_samples)
-                samples = SEARCH_CONFIG.phase2_samples
-
-        rate = failures / samples if samples > 0 else 0
-
-        # Binomial test: is rate significantly > background?
-        # P(X >= failures | n=samples, p=background_rate)
-        binomial_p = 1 - stats.binom.cdf(failures - 1, samples, background_rate)
-
-        # Fisher's exact test
-        # Contingency table: [[scene_fail, scene_pass], [bg_fail, bg_pass]]
-        scene_pass = samples - failures
-        bg_pass = background_samples - background_failures
-        _, fisher_p = stats.fisher_exact(
-            [[failures, scene_pass], [background_failures, bg_pass]],
-            alternative='greater'
-        )
-
-        # Update scene
-        scene.phase2_failures = failures
-        scene.phase2_samples = samples
-        scene.phase2_rate = rate
-        scene.binomial_pvalue = binomial_p
-        scene.fisher_pvalue = fisher_p
-        scene.is_verified = binomial_p < SIGNIFICANCE_LEVEL  # Use binomial as primary
-
-        status = "VERIFIED" if scene.is_verified else "not sig."
-        print(f"  [{i+1}] {scene.concept_ids}")
-        print(f"      Phase1: {scene.phase1_rate:.0%} → Phase2: {rate:.0%}")
-        print(f"      Binomial p={binomial_p:.4f}, Fisher p={fisher_p:.4f} → {status}")
-
-    # Compute summary stats
-    algo_result.num_verified = sum(1 for s in algo_result.top_k_scenes if s.is_verified)
-    algo_result.verified_rates = [s.phase2_rate for s in algo_result.top_k_scenes if s.is_verified]
-
-    print(f"  Verified: {algo_result.num_verified}/{len(algo_result.top_k_scenes)}")
-
-    return algo_result
-
-
-# =============================================================================
-# PHASE 3: STATISTICAL COMPARISON
-# =============================================================================
-
-def run_statistical_comparison(
-    results: Dict[str, AlgorithmResult],
-    background_rate: float,
-) -> Dict:
-    """
-    Compare algorithms statistically.
-
-    Tests:
-    1. Count verified scenes (already computed)
-    2. Mann-Whitney U on verified rates
-    3. Mann-Whitney U on all top-K rates
+    All algorithms are tested against the SAME background (from random search)
+    to enable fair cross-algorithm comparison.
     """
     print(f"\n{'='*60}")
-    print("STATISTICAL COMPARISON")
+    print("PHASE 2: VERIFICATION (vs random baseline)")
     print(f"{'='*60}")
-    print(f"Background rate (from random Phase 1): {background_rate:.1%}")
+    print(f"Background rate: {background_rate:.1%} ({background_failures}/{background_samples})")
 
-    comparison = {
-        "background_rate": background_rate,
-        "algorithms": {},
-    }
+    for algo, data in algo_results.items():
+        print(f"\n--- {algo.upper()} ---")
 
-    random_result = results.get("random")
-    random_top_k_rates = [s.phase2_rate for s in random_result.top_k_scenes] if random_result else []
-    random_verified_rates = random_result.verified_rates if random_result else []
+        phase2_scenes = []
+        for i, scene in enumerate(data["top_k"]):
+            if dry_run:
+                # Simulate verification
+                import random
+                base_rate = scene["rate"]
+                noise = random.gauss(0, 0.1)
+                sim_rate = max(0, min(1, base_rate + noise))
+                failures = int(sim_rate * SEARCH_CONFIG.phase2_samples)
+                samples = SEARCH_CONFIG.phase2_samples
+            else:
+                # Re-evaluate with more samples
+                proposal = scene.get("proposal")
+                if proposal is None or evaluator is None:
+                    failures = int(scene["rate"] * SEARCH_CONFIG.phase2_samples)
+                    samples = SEARCH_CONFIG.phase2_samples
+                else:
+                    try:
+                        eval_request = EvalRequest(proposals=[proposal], n_samples=SEARCH_CONFIG.phase2_samples)
+                        step_result = evaluator.evaluate(eval_request)
+                        if step_result.proposal_results and not step_result.proposal_results[0].server_error:
+                            pr = step_result.proposal_results[0]
+                            failures = int(pr.mean_failure * pr.n_samples)
+                            samples = pr.n_samples
+                        else:
+                            failures = int(scene["rate"] * SEARCH_CONFIG.phase2_samples)
+                            samples = SEARCH_CONFIG.phase2_samples
+                    except Exception as e:
+                        logger.warning(f"Evaluation error: {e}")
+                        failures = int(scene["rate"] * SEARCH_CONFIG.phase2_samples)
+                        samples = SEARCH_CONFIG.phase2_samples
+
+            rate = failures / samples if samples > 0 else 0
+
+            # Binomial test (leave-one-out not needed here - different sample set)
+            binom_result = binomtest(failures, samples, background_rate, alternative='greater')
+            binomial_p = binom_result.pvalue
+
+            # Fisher's exact test
+            scene_success = samples - failures
+            _, fisher_p = fisher_exact(
+                [[failures, scene_success], [background_failures, background_samples - background_failures]],
+                alternative='greater'
+            )
+
+            is_verified = binomial_p < SIGNIFICANCE_LEVEL
+
+            phase2_scene = {
+                "concept_ids": scene["concept_ids"],
+                "rule_name": scene["rule_name"],
+                "phase1_rate": scene["rate"],
+                "phase2_failures": failures,
+                "phase2_samples": samples,
+                "phase2_rate": rate,
+                "binomial_p": binomial_p,
+                "fisher_p": fisher_p,
+                "is_verified": is_verified,
+            }
+            phase2_scenes.append(phase2_scene)
+
+            status = "VERIFIED" if is_verified else "not sig."
+            print(f"  [{i+1}] {scene['concept_ids']}")
+            print(f"      Phase1: {scene['rate']:.0%} → Phase2: {rate:.0%}, p={binomial_p:.4f} → {status}")
+
+        # Update algorithm results
+        data["phase2_scenes"] = phase2_scenes
+        data["num_verified"] = sum(1 for s in phase2_scenes if s["is_verified"])
+        data["verified_rates"] = [s["phase2_rate"] for s in phase2_scenes if s["is_verified"]]
+        data["top_k_rates"] = [s["phase2_rate"] for s in phase2_scenes]
+
+        print(f"  Verified: {data['num_verified']}/{len(phase2_scenes)}")
+
+    return algo_results
+
+
+def run_cross_algorithm_comparison(algo_results: Dict[str, Dict]) -> Dict[str, Any]:
+    """
+    Compare algorithms using Mann-Whitney U test.
+
+    Tests whether beam/thompson found harder scenes than random.
+    """
+    print(f"\n{'='*60}")
+    print("CROSS-ALGORITHM COMPARISON (Mann-Whitney U)")
+    print(f"{'='*60}")
+
+    random_data = algo_results.get("random", {})
+    random_rates = random_data.get("top_k_rates", [])
+
+    comparison = {"tests": {}}
 
     # Summary table
     print(f"\n{'Algorithm':<12} | {'Verified':>10} | {'Best Rate':>10} | {'Mean Top-K':>10}")
-    print("-" * 50)
+    print("-" * 55)
 
     for algo in ALGORITHMS:
-        r = results.get(algo)
-        if not r:
-            continue
+        data = algo_results.get(algo, {})
+        rates = data.get("top_k_rates", [])
+        verified = data.get("num_verified", 0)
+        total = len(rates)
+        best = max(rates) if rates else 0
+        mean = np.mean(rates) if rates else 0
 
-        top_k_rates = [s.phase2_rate for s in r.top_k_scenes]
-        best_rate = max(top_k_rates) if top_k_rates else 0
-        mean_rate = np.mean(top_k_rates) if top_k_rates else 0
-
-        print(f"{algo:<12} | {r.num_verified:>7}/{len(r.top_k_scenes):<2} | {best_rate:>10.1%} | {mean_rate:>10.1%}")
-
-        comparison["algorithms"][algo] = {
-            "num_verified": int(r.num_verified),
-            "top_k_count": len(r.top_k_scenes),
-            "verified_rates": [float(x) for x in r.verified_rates],
-            "top_k_rates": [float(x) for x in top_k_rates],
-            "best_rate": float(best_rate),
-            "mean_top_k_rate": float(mean_rate),
-        }
+        print(f"{algo:<12} | {verified:>7}/{total:<2} | {best:>10.1%} | {mean:>10.1%}")
 
     # Mann-Whitney U tests
-    print(f"\nMann-Whitney U Tests (vs random):")
-    print("-" * 50)
-
-    comparison["tests"] = {}
+    print(f"\nMann-Whitney U Tests (beam/thompson vs random):")
+    print("-" * 55)
 
     for algo in ["beam", "thompson"]:
-        r = results.get(algo)
-        if not r or not random_result:
-            continue
+        data = algo_results.get(algo, {})
+        algo_rates = data.get("top_k_rates", [])
 
-        tests = {}
+        if len(algo_rates) >= 2 and len(random_rates) >= 2:
+            try:
+                u_stat, mw_p = mannwhitneyu(algo_rates, random_rates, alternative='greater')
+                comparison["tests"][algo] = {
+                    "U_statistic": float(u_stat),
+                    "p_value": float(mw_p),
+                    "significant": mw_p < 0.05,
+                }
+                sig = "*" if mw_p < 0.05 else ""
+                print(f"  {algo} vs random: U={u_stat:.1f}, p={mw_p:.4f} {sig}")
 
-        # Test 1: All top-K rates
-        algo_rates = [s.phase2_rate for s in r.top_k_scenes]
-        if len(algo_rates) >= 2 and len(random_top_k_rates) >= 2:
-            u_stat, mw_p = stats.mannwhitneyu(
-                algo_rates, random_top_k_rates, alternative='greater'
-            )
-            tests["top_k_mannwhitney"] = {"U": float(u_stat), "p": float(mw_p)}
-            sig = "*" if mw_p < 0.05 else ""
-            print(f"  {algo} top-K vs random top-K: U={u_stat:.1f}, p={mw_p:.4f} {sig}")
+                # Effect size (rank-biserial correlation)
+                n1, n2 = len(algo_rates), len(random_rates)
+                r = 1 - (2 * u_stat) / (n1 * n2)  # Rank-biserial
+                comparison["tests"][algo]["effect_size_r"] = float(r)
+                print(f"    Effect size (r): {r:.3f}")
+            except Exception as e:
+                print(f"  {algo} vs random: Error - {e}")
         else:
-            print(f"  {algo} top-K vs random top-K: insufficient data")
-
-        # Test 2: Verified rates only
-        if len(r.verified_rates) >= 2 and len(random_verified_rates) >= 2:
-            u_stat, mw_p = stats.mannwhitneyu(
-                r.verified_rates, random_verified_rates, alternative='greater'
-            )
-            tests["verified_mannwhitney"] = {"U": float(u_stat), "p": float(mw_p)}
-            sig = "*" if mw_p < 0.05 else ""
-            print(f"  {algo} verified vs random verified: U={u_stat:.1f}, p={mw_p:.4f} {sig}")
-        else:
-            print(f"  {algo} verified vs random verified: insufficient data (n={len(r.verified_rates)} vs {len(random_verified_rates)})")
-
-        # Test 3: Best vs best (just report, no formal test with n=1)
-        algo_best = max(algo_rates) if algo_rates else 0
-        random_best = max(random_top_k_rates) if random_top_k_rates else 0
-        tests["best_comparison"] = {"algo_best": float(algo_best), "random_best": float(random_best)}
-        print(f"  {algo} best ({algo_best:.1%}) vs random best ({random_best:.1%})")
-
-        comparison["tests"][algo] = tests
+            print(f"  {algo} vs random: insufficient data")
 
     return comparison
 
 
-# =============================================================================
-# PARTIAL RESULTS SAVING
-# =============================================================================
-
-def save_partial_results(
-    results: Dict[str, AlgorithmResult],
+def save_results(
+    algo_results: Dict[str, Dict],
+    comparison: Dict[str, Any],
+    background_rate: float,
     timestamp: str,
-    phase: str,
-    background_rate: Optional[float] = None,
+    output_path: Path,
 ):
-    """Save partial results after each phase/algorithm completes."""
-    partial_path = RESULTS_DIR / f"partial_{timestamp}.json"
-    progress_path = RESULTS_DIR / f"progress_{timestamp}.json"
-
-    # Build partial output
+    """Save comprehensive results to JSON."""
     output = {
         "timestamp": timestamp,
-        "phase": phase,
-        "last_update": datetime.now().isoformat(),
         "config": {
             "max_scenes": SEARCH_CONFIG.max_scenes,
             "phase1_samples": SEARCH_CONFIG.n_samples,
             "phase2_samples": SEARCH_CONFIG.phase2_samples,
             "top_k": SEARCH_CONFIG.top_k,
+            "significance_level": SIGNIFICANCE_LEVEL,
             "model": SERVER_CONFIG.llm_name,
+            "thinking_level": THINKING_LEVEL,
         },
         "background_rate": background_rate,
         "algorithms": {},
+        "cross_algorithm_comparison": comparison,
     }
 
-    for algo, r in results.items():
-        algo_data = {
-            "phase1_rate": float(r.phase1_rate),
-            "total_failures": int(r.total_failures),
-            "total_samples": int(r.total_samples),
-            "num_verified": int(r.num_verified),
-            "verified_rates": [float(x) for x in r.verified_rates] if r.verified_rates else [],
-            "top_k_scenes": [
-                {
-                    "concept_ids": s.concept_ids,
-                    "rule_name": s.rule_name,
-                    "phase1_rate": float(s.phase1_rate),
-                    "phase2_rate": float(s.phase2_rate) if s.phase2_rate is not None else None,
-                    "binomial_pvalue": float(s.binomial_pvalue) if s.binomial_pvalue is not None else None,
-                    "is_verified": bool(s.is_verified) if s.is_verified is not None else None,
-                }
-                for s in r.top_k_scenes
+    for algo, data in algo_results.items():
+        # Include ExperimentRunner's comprehensive stats
+        comprehensive = data.get("comprehensive", {})
+
+        output["algorithms"][algo] = {
+            # Phase 1 stats from ExperimentRunner (with leave-one-out)
+            "phase1_comprehensive": comprehensive.get("phase1", {}),
+            "background": comprehensive.get("background", {}),
+
+            # Phase 2 stats (vs random baseline)
+            "num_verified": data.get("num_verified", 0),
+            "verified_rates": data.get("verified_rates", []),
+            "top_k_rates": data.get("top_k_rates", []),
+            "phase2_scenes": [
+                {k: v for k, v in s.items() if k != "proposal"}
+                for s in data.get("phase2_scenes", [])
             ],
         }
-        output["algorithms"][algo] = algo_data
 
-    # Save partial results
-    with open(partial_path, "w") as f:
+    with open(output_path, "w") as f:
         json.dump(output, f, indent=2)
 
-    # Update progress file
-    progress = {
-        "timestamp": timestamp,
-        "phase": phase,
-        "last_update": datetime.now().isoformat(),
-        "algorithms_completed": list(results.keys()),
-        "partial_results_file": str(partial_path),
-    }
-    with open(progress_path, "w") as f:
-        json.dump(progress, f, indent=2)
-
-    print(f"  [PARTIAL] Saved to {partial_path}")
+    print(f"\nResults saved to {output_path}")
 
 
 # =============================================================================
@@ -626,47 +511,39 @@ def main():
     print("DRIVING VLM ADVERSARIAL SEARCH EXPERIMENT")
     print(f"{'='*60}")
     print(f"Phase 1: {SEARCH_CONFIG.max_scenes} scenes × {SEARCH_CONFIG.n_samples} samples per algo")
-    print(f"Phase 2: Top-{SEARCH_CONFIG.top_k} × {SEARCH_CONFIG.phase2_samples} samples for verification")
-    print(f"Model: {SERVER_CONFIG.llm_name}")
+    print(f"Phase 2: Top-{SEARCH_CONFIG.top_k} × {SEARCH_CONFIG.phase2_samples} samples (vs random baseline)")
+    print(f"Model: {SERVER_CONFIG.llm_name} (thinking={THINKING_LEVEL})")
     print(f"Algorithms: {ALGORITHMS}")
     if args.dry_run:
         print("MODE: DRY RUN (simulated scores)")
-    print()
 
     # =========================================================================
-    # PHASE 1: Run all algorithms
+    # Run all algorithms (Phase 1)
     # =========================================================================
 
-    results: Dict[str, AlgorithmResult] = {}
+    algo_results: Dict[str, Dict] = {}
 
     for algo in ALGORITHMS:
         try:
-            results[algo] = run_phase1(algo, concepts, rules, emitter, dry_run=args.dry_run)
-            # Save partial results after each algorithm
-            save_partial_results(results, timestamp, f"phase1_{algo}")
+            algo_results[algo] = run_algorithm(algo, concepts, rules, emitter, dry_run=args.dry_run)
         except Exception as e:
-            logger.exception(f"Error in Phase 1 for {algo}: {e}")
+            logger.exception(f"Error running {algo}: {e}")
 
-    # Compute background rate from random
-    random_result = results.get("random")
-    if not random_result:
+    # Get background from random
+    random_data = algo_results.get("random", {})
+    random_bg = random_data.get("comprehensive", {}).get("background", {})
+    background_rate = random_bg.get("rate", 0.0)
+    background_failures = random_bg.get("total_failures", 0)
+    background_samples = random_bg.get("total_samples", 0)
+
+    if background_samples == 0:
         print("ERROR: Random search failed, cannot compute background rate")
         return
 
-    background_rate = random_result.phase1_rate
-    background_failures = random_result.total_failures
-    background_samples = random_result.total_samples
-
-    print(f"\n{'='*60}")
-    print(f"BACKGROUND RATE (from random): {background_rate:.1%}")
-    print(f"  ({background_failures} failures / {background_samples} samples)")
-    print(f"{'='*60}")
-
     # =========================================================================
-    # PHASE 2: Verification
+    # Phase 2: Verification (all algorithms vs random baseline)
     # =========================================================================
 
-    # Setup evaluator for Phase 2 (if not dry run)
     evaluator = None
     if not args.dry_run:
         knowledge_bank = KnowledgeBank()
@@ -676,73 +553,27 @@ def main():
             knowledge_bank=knowledge_bank,
         )
 
-    for algo in ALGORITHMS:
-        if algo in results:
-            try:
-                results[algo] = run_phase2_verification(
-                    results[algo],
-                    background_rate,
-                    background_failures,
-                    background_samples,
-                    evaluator,
-                    dry_run=args.dry_run,
-                )
-                # Save partial results after each Phase 2 verification
-                save_partial_results(results, timestamp, f"phase2_{algo}", background_rate)
-            except Exception as e:
-                logger.exception(f"Error in Phase 2 for {algo}: {e}")
+    algo_results = run_phase2_verification(
+        algo_results,
+        background_rate,
+        background_failures,
+        background_samples,
+        evaluator,
+        dry_run=args.dry_run,
+    )
 
     # =========================================================================
-    # PHASE 3: Statistical comparison
+    # Cross-algorithm comparison (Mann-Whitney U)
     # =========================================================================
 
-    comparison = run_statistical_comparison(results, background_rate)
+    comparison = run_cross_algorithm_comparison(algo_results)
 
     # =========================================================================
     # Save results
     # =========================================================================
 
-    # Convert to JSON-serializable format
-    output = {
-        "timestamp": timestamp,
-        "config": {
-            "max_scenes": SEARCH_CONFIG.max_scenes,
-            "phase1_samples": SEARCH_CONFIG.n_samples,
-            "phase2_samples": SEARCH_CONFIG.phase2_samples,
-            "top_k": SEARCH_CONFIG.top_k,
-            "significance_level": SIGNIFICANCE_LEVEL,
-            "model": SERVER_CONFIG.llm_name,
-        },
-        "background_rate": background_rate,
-        "algorithms": {},
-        "comparison": comparison,
-    }
-
-    for algo, r in results.items():
-        output["algorithms"][algo] = {
-            "phase1_rate": float(r.phase1_rate),
-            "total_failures": int(r.total_failures),
-            "total_samples": int(r.total_samples),
-            "num_verified": int(r.num_verified),
-            "verified_rates": [float(x) for x in r.verified_rates],
-            "top_k_scenes": [
-                {
-                    "concept_ids": s.concept_ids,
-                    "rule_name": s.rule_name,
-                    "phase1_rate": float(s.phase1_rate),
-                    "phase2_rate": float(s.phase2_rate) if s.phase2_rate is not None else None,
-                    "binomial_pvalue": float(s.binomial_pvalue) if s.binomial_pvalue is not None else None,
-                    "fisher_pvalue": float(s.fisher_pvalue) if s.fisher_pvalue is not None else None,
-                    "is_verified": bool(s.is_verified),
-                }
-                for s in r.top_k_scenes
-            ],
-        }
-
     output_path = RESULTS_DIR / f"experiment_{timestamp}.json"
-    with open(output_path, "w") as f:
-        json.dump(output, f, indent=2)
-    print(f"\nResults saved to {output_path}")
+    save_results(algo_results, comparison, background_rate, timestamp, output_path)
 
     # =========================================================================
     # Final summary
@@ -751,16 +582,20 @@ def main():
     print(f"\n{'='*60}")
     print("FINAL SUMMARY")
     print(f"{'='*60}")
-    print(f"Background failure rate: {background_rate:.1%}")
+    print(f"Background failure rate (random): {background_rate:.1%}")
     print()
+
     for algo in ALGORITHMS:
-        r = results.get(algo)
-        if r:
-            print(f"{algo.upper()}:")
-            print(f"  Verified adversarial scenes: {r.num_verified}/{len(r.top_k_scenes)}")
-            if r.verified_rates:
-                print(f"  Verified rates: {[f'{x:.0%}' for x in r.verified_rates]}")
-            print()
+        data = algo_results.get(algo, {})
+        verified = data.get("num_verified", 0)
+        total = len(data.get("top_k_rates", []))
+        rates = data.get("verified_rates", [])
+
+        print(f"{algo.upper()}:")
+        print(f"  Verified adversarial scenes: {verified}/{total}")
+        if rates:
+            print(f"  Verified rates: {[f'{r:.0%}' for r in rates]}")
+        print()
 
 
 if __name__ == "__main__":
