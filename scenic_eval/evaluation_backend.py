@@ -813,6 +813,20 @@ class ScenicBackend(EvaluationBackend):
             try:
                 event = out_queue.get(timeout=0.1)
             except queue.Empty:
+                # Check if scenic worker process crashed
+                if not scenic_proc.is_alive():
+                    exit_code = scenic_proc.exitcode
+                    error_msg = f"Scenic worker crashed (exit code {exit_code}). CARLA may have failed to start."
+                    logger.error(error_msg)
+                    request_log.error(f"SCENIC_CRASH | {error_msg}")
+                    failure_entries.append({
+                        "seed": None,
+                        "status": "scenic_crash",
+                        "error": error_msg,
+                        "raw_response": "",
+                        "kept_frame": None,
+                    })
+                    scenic_done = True  # Exit the loop
                 continue
 
             etype = event.get("type")
