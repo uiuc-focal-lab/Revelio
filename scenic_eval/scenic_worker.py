@@ -217,8 +217,12 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
                     gpu_device=carla_gpu_device,
                 )
                 _log_to_file(scenic_log_path, f"[CARLA] Restarted in {time.time() - carla_start_time:.1f}s")
-            time.sleep(inter_attempt_delay)
-            continue
+                time.sleep(inter_attempt_delay)
+                continue
+            else:
+                # Max restarts exhausted - give up on this request
+                _log_to_file(scenic_log_path, f"[CARLA] Max restarts ({max_carla_restarts}) exhausted, giving up", "ERROR")
+                break
 
         kept_final = clean_keep_frame(attempt_frames, use_frame_num)
         if kept_final is None:
@@ -247,8 +251,11 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
                     gpu_device=carla_gpu_device,
                 )
                 _log_to_file(scenic_log_path, f"[CARLA] Restarted in {time.time() - carla_start_time:.1f}s")
-            time.sleep(inter_attempt_delay)
-            continue
+                time.sleep(inter_attempt_delay)
+                continue
+            else:
+                _log_to_file(scenic_log_path, f"[CARLA] Max restarts ({max_carla_restarts}) exhausted, giving up", "ERROR")
+                break
 
         if not _wait_for_complete(kept_final):
             frame_time = time.time() - frame_start_time
@@ -276,26 +283,18 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
                     gpu_device=carla_gpu_device,
                 )
                 _log_to_file(scenic_log_path, f"[CARLA] Restarted in {time.time() - carla_start_time:.1f}s")
-            time.sleep(inter_attempt_delay)
-            continue
+                time.sleep(inter_attempt_delay)
+                continue
+            else:
+                _log_to_file(scenic_log_path, f"[CARLA] Max restarts ({max_carla_restarts}) exhausted, giving up", "ERROR")
+                break
 
         # Success!
         frame_time = time.time() - frame_start_time
-        npy_source = kept_final.with_suffix(".npy")
         success_count += 1
         _log_to_file(scenic_log_path, f"[CARLA] Sample {success_count}/{num_examples} captured in {frame_time:.1f}s (attempt {attempts}, seed {seed})")
         final_frame = output_root / f"frame_{success_count:02d}_seed_{seed}.png"
-        final_array = output_root / f"frame_{success_count:02d}_seed_{seed}.npy"
-        if npy_source.exists():
-            arr = np.load(npy_source)
-            np.save(final_array, arr)
-            Image.fromarray(arr.astype(np.uint8), mode="RGB").save(
-                final_frame, format="PNG"
-            )
-        else:
-            shutil.copy2(kept_final, final_frame)
-            if final_array.exists():
-                final_array.unlink()
+        shutil.copy2(kept_final, final_frame)
 
         out_queue.put(
             {
@@ -307,11 +306,17 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
                 "scenic_ok": scenic_ok_flag,
                 "scenic_stdout": scenic_stdout,
                 "scenic_stderr": scenic_stderr,
-                "array_path": str(final_array) if final_array.exists() else None,
             }
         )
 
         time.sleep(inter_attempt_delay)
+
+    # Clean up tmp_frames_attempt_XX folders to save storage (regardless of success/failure)
+    for tmp_dir in output_root.glob("tmp_frames_attempt_*"):
+        try:
+            shutil.rmtree(tmp_dir)
+        except Exception as e:
+            _log_to_file(scenic_log_path, f"[CLEANUP] Failed to remove {tmp_dir}: {e}", "WARNING")
 
     if success_count < num_examples:
         _log_to_file(scenic_log_path, f"[CARLA] Failed: {success_count}/{num_examples} samples after {attempts} attempts, {carla_restarts} CARLA restarts", "ERROR")

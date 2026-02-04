@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import random
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib import request, error
 from urllib.parse import urlparse
@@ -104,6 +105,7 @@ class ExperimentRunner:
         verification_config: Optional[VerificationConfig] = None,
         algorithm: str = "beam",
         dry_run: bool = False,
+        checkpoint_dir: Optional[str] = None,
     ):
         self.concepts = concepts
         self.rules = rules
@@ -113,6 +115,7 @@ class ExperimentRunner:
         self.verification_config = verification_config or VerificationConfig()
         self.algorithm_name = algorithm
         self.dry_run = dry_run
+        self.checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir else None
 
         self.knowledge_bank: Optional[KnowledgeBank] = None
         self.rule_engine: Optional[RuleEngine] = None
@@ -127,14 +130,34 @@ class ExperimentRunner:
         by the orchestrator (e.g., run_driving_experiment.py) which uses a
         consistent baseline across all algorithms (from random search).
         ExperimentRunner only handles Phase 1 (search + per-scene stats).
+
+        Checkpointing:
+        - If checkpoint_dir is set and algorithm is already complete, returns cached result
+        - If checkpoint exists, resumes from checkpoint
+        - Saves checkpoint after each iteration for crash recovery
         """
         self._validate()
         self._initialize()
 
-        logger.info(f"Starting: {len(self.concepts)} concepts, algo={self.algorithm_name}")
+        # Check if already complete (skip if checkpoint exists)
+        if self.checkpoint_dir and self.search.is_complete(self.checkpoint_dir):
+            logger.info(f"Algorithm {self.algorithm_name} already complete, loading cached results")
+            return self._load_completed_result()
 
-        # Phase 1: Search
+        # Try to resume from checkpoint
+        if self.checkpoint_dir and self.search.load_checkpoint(self.checkpoint_dir):
+            # Reload previously saved candidates
+            n_loaded = self.search.reload_candidates_from_jsonl(self.checkpoint_dir)
+            logger.info(f"Resumed {self.algorithm_name} from checkpoint (loaded {n_loaded} candidates)")
+        else:
+            logger.info(f"Starting fresh: {len(self.concepts)} concepts, algo={self.algorithm_name}")
+
+        # Phase 1: Search (with checkpointing)
         search_result = self._run_search()
+
+        # Mark algorithm as complete
+        if self.checkpoint_dir:
+            self.search.mark_complete(self.checkpoint_dir)
 
         # Compute Phase 1 statistics (leave-one-out for each scene)
         comprehensive = self._compute_phase1_comprehensive_stats(search_result)
@@ -151,6 +174,54 @@ class ExperimentRunner:
 
         self._log_summary(result, comprehensive)
         return result
+
+    def _load_completed_result(self) -> ExperimentResult:
+        """Load results from a completed checkpoint."""
+        # Load candidates from JSONL
+        candidates_data = self.search.load_candidates_jsonl(self.checkpoint_dir)
+
+        # Convert to ProposalResult-like structure for stats computation
+        # Note: We don't have full ProposalResult, but we have enough for stats
+        from scenic_builder.data_types import ProposalResult, SceneProposal
+
+        candidates = []
+        for c in candidates_data:
+            # Create minimal proposal for stats
+            proposal = SceneProposal(
+                scene_ir=None,
+                concept_ids=c["concept_ids"],
+                concept_map={},
+                question=c.get("question", ""),
+                expected_answer=c.get("expected_answer", ""),
+                expected_answer_option="",
+                rule_name=c.get("rule_name", ""),
+            )
+            result = ProposalResult(
+                proposal=proposal,
+                mean_failure=c["rate"],
+                variance=c.get("variance", 0),
+                n_samples=c["samples"],
+                server_error=c.get("server_error", False),
+                all_parse_errors=c.get("all_parse_errors", False),
+            )
+            candidates.append(result)
+
+        search_result = SearchResult(
+            candidates=candidates,
+            history=[],
+            iterations=len(candidates),
+            knowledge_bank_summary={},
+        )
+
+        comprehensive = self._compute_phase1_comprehensive_stats(search_result)
+
+        return ExperimentResult(
+            search_result=search_result,
+            verified_candidates=[],
+            baseline_failure=comprehensive["background"]["rate"],
+            knowledge_bank_summary={},
+            comprehensive=comprehensive,
+        )
 
     def _compute_phase1_comprehensive_stats(self, search_result: SearchResult) -> Dict[str, Any]:
         """Compute Phase 1 statistics for all scenes (leave-one-out tests).
@@ -388,8 +459,13 @@ class ExperimentRunner:
         )
 
     def _run_search(self) -> SearchResult:
-        """Phase 1: Run search to find adversarial scenes."""
-        iteration = 0
+        """Phase 1: Run search to find adversarial scenes.
+
+        If checkpoint_dir is set:
+        - Appends each candidate to JSONL immediately (crash-safe)
+        - Saves search state checkpoint after each iteration
+        """
+        iteration = self.search.iteration  # May be non-zero if resumed
         while not self.search.is_done():
             iteration += 1
             try:
@@ -400,11 +476,23 @@ class ExperimentRunner:
                     best = step_result.best_proposal
                     logger.info(f"[{iteration}] best={best.mean_failure:.1%} concepts={best.proposal.concept_ids}")
 
+                    # Save candidate to JSONL immediately (crash-safe)
+                    if self.checkpoint_dir:
+                        self.search.append_candidate_jsonl(self.checkpoint_dir, best)
+
                 self.search.update(step_result)
+
+                # Save state checkpoint after each iteration
+                if self.checkpoint_dir:
+                    self.search.save_checkpoint(self.checkpoint_dir)
+
             except StopIteration:
                 break
             except Exception as e:
                 logger.exception(f"Error in iteration {iteration}: {e}")
+                # Save checkpoint even on error so we can resume
+                if self.checkpoint_dir:
+                    self.search.save_checkpoint(self.checkpoint_dir)
 
         return SearchResult(
             candidates=self.search.candidates,  # Returns ALL candidates

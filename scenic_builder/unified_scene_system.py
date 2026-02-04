@@ -1201,6 +1201,10 @@ class QueryEngine:
                 return e
         return None
 
+    def _all_matching_entities(self, ir: SceneIR, **filters) -> List[Entity]:
+        """Return all entities matching the given filters."""
+        return [e for e in ir.entities.values() if self._match_entity(e, **filters)]
+
     def _get_pos(
         self, ir: SceneIR, ent: Union[Entity, str]
     ) -> Optional[Tuple[float, float]]:
@@ -1211,11 +1215,22 @@ class QueryEngine:
         self, ir: SceneIR, qtype: str, params: Dict[str, Any], ctx: Dict[str, Any]
     ) -> Any:
         p = self._fill_params(params, ctx)
-        
+
         # Entity queries
         if qtype == "find_entity":
             # Supported filters: type, id, blueprint, tag, attrs
             return self._first_entity(
+                ir,
+                type=p.get("type"),
+                id=p.get("id"),
+                blueprint=p.get("blueprint"),
+                tag=p.get("tag"),
+                attrs=p.get("attrs"),
+            )
+
+        if qtype == "find_all_entities":
+            # Return ALL matching entities (for backtracking in rule matching)
+            return self._all_matching_entities(
                 ir,
                 type=p.get("type"),
                 id=p.get("id"),
@@ -1317,29 +1332,25 @@ class RuleEngine:
         self.qe = QueryEngine()
 
     def match(self, ir: SceneIR) -> List[Dict[str, Any]]:
+        """Match rules against scene IR.
+
+        Uses backtracking for find_entity queries: if a find_entity has an "as"
+        binding, we try ALL matching entities (not just the first) to see if
+        any of them satisfies all subsequent preconditions.
+
+        This fixes the bug where the first matching entity (e.g., a far cyclist)
+        might not satisfy is_near, even though other entities (e.g., near debris)
+        would satisfy all preconditions.
+        """
         matches = []
         for r in sorted(self.rules, key=lambda x: x.priority):
-            # Initialize context with base entities (ego for scenic, kitchen for indoor safety)
-            ctx = {
+            # Initialize context with base entities
+            base_ctx = {
                 "ego": ir.entities.get("ego"),
                 "kitchen": ir.entities.get("kitchen"),
             }
-            ok = True
-            for pre in r.preconditions:
-                q = pre["query"]
-                params = pre.get("params", {})
-                res = self.qe.eval(ir, q, params, ctx)
-                negate = bool(pre.get("not", False))
-                truthy = bool(res)
-                if negate:
-                    truthy = not truthy
-                if not truthy:
-                    ok = False
-                    break
-                # Only bind when non-negated and we have an entity-like result
-                if ("as" in pre) and (not negate) and res:
-                    ctx[pre["as"]] = res
-            if ok:
+            # Try to match with backtracking
+            if self._match_preconditions(ir, r.preconditions, base_ctx, 0):
                 matches.append(
                     {
                         "rule": r.name,
@@ -1350,6 +1361,64 @@ class RuleEngine:
                     }
                 )
         return matches
+
+    def _match_preconditions(
+        self,
+        ir: SceneIR,
+        preconditions: List[Dict[str, Any]],
+        ctx: Dict[str, Any],
+        index: int,
+    ) -> bool:
+        """Recursively match preconditions with backtracking.
+
+        For find_entity queries with "as" bindings, tries all matching entities.
+        Returns True if any combination satisfies all preconditions.
+        """
+        # Base case: all preconditions matched
+        if index >= len(preconditions):
+            return True
+
+        pre = preconditions[index]
+        q = pre["query"]
+        params = pre.get("params", {})
+        negate = bool(pre.get("not", False))
+        binding = pre.get("as")
+
+        # Special handling for find_entity with "as" binding: try ALL candidates
+        if q == "find_entity" and binding and not negate:
+            # Get all matching entities
+            candidates = self.qe.eval(ir, "find_all_entities", params, ctx)
+            if not candidates:
+                return False
+
+            # Try each candidate
+            for candidate in candidates:
+                # Create new context with this binding
+                new_ctx = ctx.copy()
+                new_ctx[binding] = candidate
+                # Recursively check remaining preconditions
+                if self._match_preconditions(ir, preconditions, new_ctx, index + 1):
+                    return True
+
+            # No candidate worked
+            return False
+
+        # Standard evaluation for other queries
+        res = self.qe.eval(ir, q, params, ctx)
+        truthy = bool(res)
+        if negate:
+            truthy = not truthy
+
+        if not truthy:
+            return False
+
+        # Bind result if needed (for non-backtracking cases)
+        if binding and not negate and res:
+            ctx = ctx.copy()
+            ctx[binding] = res
+
+        # Continue to next precondition
+        return self._match_preconditions(ir, preconditions, ctx, index + 1)
 
 
 def collect_prompt_snippets(ir: SceneIR, concepts: List[Concept]) -> List[str]:

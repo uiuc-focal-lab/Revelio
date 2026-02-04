@@ -89,10 +89,13 @@ SEARCH_CONFIG = SearchConfig(
     seed=None,            # Random seed (None = random)
 
     # Beam search
-    beam_width=5,         # Parallel scenes to maintain
-    max_depth=5,          # Max concepts per scene (composition level)
-    probes_per_state=8,   # Concepts to try per beam state
-    diversity_lambda=0.6, # MMR penalty (0=greedy, 1=max diversity)
+    # Budget: init (multiplier×width) + expands (width×probes×(depth-1))
+    # With width=5, depth=5, probes=12, multiplier=3: 15 + 5×12×4 = 255 proposals
+    beam_width=5,            # States to keep at each depth
+    max_depth=5,             # Max concepts per scene / max depth
+    probes_per_state=12,     # Concepts to try per beam state
+    diversity_lambda=0.3,    # MMR balance (0=greedy, 1=max diversity)
+    init_beam_multiplier=3,  # Init tries 3×5=15 concepts
 )
 
 # Deprecated - use SEARCH_CONFIG.phase2_samples instead

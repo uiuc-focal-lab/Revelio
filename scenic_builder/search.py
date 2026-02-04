@@ -23,10 +23,14 @@ Search algorithms:
 
 from __future__ import annotations
 
+import json
 import logging
+import pickle
 import random
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 import numpy as np
@@ -211,6 +215,199 @@ class SearchAlgorithm(ABC):
         """Track result as a potential candidate. Stores ALL results for statistical analysis."""
         self.candidates.append(result)
 
+    # =========================================================================
+    # Checkpointing Methods
+    # =========================================================================
+
+    def save_checkpoint(self, checkpoint_dir: Path) -> None:
+        """Save search state to checkpoint directory.
+
+        Saves:
+        - {algo}_state_checkpoint.pkl: Algorithm-specific state for resume
+        - Appends to {algo}_candidates.jsonl: All evaluated candidates
+
+        Subclasses should override _get_checkpoint_state() to add algo-specific state.
+        """
+        checkpoint_dir = Path(checkpoint_dir)
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+        algo_name = self.__class__.__name__.lower().replace("search", "").replace("sampling", "")
+        if not algo_name:
+            algo_name = "search"
+
+        # Save state checkpoint
+        state = self._get_checkpoint_state()
+        state_path = checkpoint_dir / f"{algo_name}_state_checkpoint.pkl"
+        with open(state_path, "wb") as f:
+            pickle.dump(state, f)
+
+        logger.debug(f"Saved checkpoint to {state_path}")
+
+    def load_checkpoint(self, checkpoint_dir: Path) -> bool:
+        """Load search state from checkpoint directory.
+
+        Returns True if checkpoint was loaded, False if no checkpoint exists.
+        Subclasses should override _restore_checkpoint_state() to restore algo-specific state.
+        """
+        checkpoint_dir = Path(checkpoint_dir)
+        algo_name = self.__class__.__name__.lower().replace("search", "").replace("sampling", "")
+        if not algo_name:
+            algo_name = "search"
+
+        state_path = checkpoint_dir / f"{algo_name}_state_checkpoint.pkl"
+        if not state_path.exists():
+            return False
+
+        with open(state_path, "rb") as f:
+            state = pickle.load(f)
+
+        self._restore_checkpoint_state(state)
+        logger.info(f"Resumed from checkpoint: {state_path} (iteration={self.iteration}, scenes={self.scenes_evaluated})")
+        return True
+
+    def append_candidate_jsonl(self, checkpoint_dir: Path, result: ProposalResult) -> None:
+        """Append a candidate result to the JSONL file."""
+        checkpoint_dir = Path(checkpoint_dir)
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+        algo_name = self.__class__.__name__.lower().replace("search", "").replace("sampling", "")
+        if not algo_name:
+            algo_name = "search"
+
+        jsonl_path = checkpoint_dir / f"{algo_name}_candidates.jsonl"
+        record = self._serialize_candidate(result)
+
+        with open(jsonl_path, "a") as f:
+            f.write(json.dumps(record) + "\n")
+
+    def _serialize_candidate(self, result: ProposalResult) -> Dict[str, Any]:
+        """Convert ProposalResult to JSON-serializable dict."""
+        return {
+            "concept_ids": result.proposal.concept_ids,
+            "rule_name": result.proposal.rule_name,
+            "question": result.proposal.question,
+            "expected_answer": result.proposal.expected_answer,
+            "failures": int(result.mean_failure * result.n_samples),
+            "samples": result.n_samples,
+            "rate": result.mean_failure,
+            "variance": result.variance,
+            "server_error": result.server_error,
+            "all_parse_errors": result.all_parse_errors,
+            "timestamp": datetime.now().isoformat(),
+        }
+
+    def _get_checkpoint_state(self) -> Dict[str, Any]:
+        """Get state dict for checkpointing. Override in subclasses."""
+        return {
+            "iteration": self.iteration,
+            "scenes_evaluated": self.scenes_evaluated,
+            "current_anchor_question": self.current_anchor_question,
+            "current_anchor_answer": self.current_anchor_answer,
+            "current_anchor_rule": self.current_anchor_rule,
+        }
+
+    def _restore_checkpoint_state(self, state: Dict[str, Any]) -> None:
+        """Restore state from checkpoint dict. Override in subclasses."""
+        self.iteration = state.get("iteration", 0)
+        self.scenes_evaluated = state.get("scenes_evaluated", 0)
+        self.current_anchor_question = state.get("current_anchor_question")
+        self.current_anchor_answer = state.get("current_anchor_answer")
+        self.current_anchor_rule = state.get("current_anchor_rule")
+
+    def reload_candidates_from_jsonl(self, checkpoint_dir: Path) -> int:
+        """Reload candidates from JSONL file into self.candidates.
+
+        Called after load_checkpoint to restore candidates list.
+        Handles deduplication (JSONL may have 1 more entry than checkpoint if crash
+        occurred between JSONL write and checkpoint save).
+        Returns number of candidates loaded.
+        """
+        from scenic_builder.data_types import ProposalResult, SceneProposal
+
+        candidates_data = self.load_candidates_jsonl(checkpoint_dir)
+
+        # Track existing candidates by concept_ids + question to avoid duplicates
+        existing = set()
+        for c in self.candidates:
+            key = (frozenset(c.proposal.concept_ids), c.proposal.question)
+            existing.add(key)
+
+        loaded = 0
+        for c in candidates_data:
+            # Check for duplicate
+            key = (frozenset(c["concept_ids"]), c.get("question", ""))
+            if key in existing:
+                continue
+
+            # Create minimal ProposalResult for stats computation
+            proposal = SceneProposal(
+                scene_ir=None,
+                concept_ids=c["concept_ids"],
+                concept_map={},
+                question=c.get("question", ""),
+                expected_answer=c.get("expected_answer", ""),
+                expected_answer_option="",
+                rule_name=c.get("rule_name", ""),
+            )
+            result = ProposalResult(
+                proposal=proposal,
+                mean_failure=c["rate"],
+                variance=c.get("variance", 0),
+                n_samples=c["samples"],
+                server_error=c.get("server_error", False),
+                all_parse_errors=c.get("all_parse_errors", False),
+            )
+            self.candidates.append(result)
+            existing.add(key)
+            loaded += 1
+
+        return loaded
+
+    def mark_complete(self, checkpoint_dir: Path) -> None:
+        """Mark this algorithm as complete by writing a completion file."""
+        checkpoint_dir = Path(checkpoint_dir)
+        algo_name = self.__class__.__name__.lower().replace("search", "").replace("sampling", "")
+        if not algo_name:
+            algo_name = "search"
+
+        complete_path = checkpoint_dir / f"{algo_name}_complete.json"
+        with open(complete_path, "w") as f:
+            json.dump({
+                "completed_at": datetime.now().isoformat(),
+                "iterations": self.iteration,
+                "scenes_evaluated": self.scenes_evaluated,
+                "total_candidates": len(self.candidates),
+            }, f, indent=2)
+
+    def is_complete(self, checkpoint_dir: Path) -> bool:
+        """Check if this algorithm has already completed."""
+        checkpoint_dir = Path(checkpoint_dir)
+        algo_name = self.__class__.__name__.lower().replace("search", "").replace("sampling", "")
+        if not algo_name:
+            algo_name = "search"
+
+        complete_path = checkpoint_dir / f"{algo_name}_complete.json"
+        return complete_path.exists()
+
+    def load_candidates_jsonl(self, checkpoint_dir: Path) -> List[Dict[str, Any]]:
+        """Load previously saved candidates from JSONL file."""
+        checkpoint_dir = Path(checkpoint_dir)
+        algo_name = self.__class__.__name__.lower().replace("search", "").replace("sampling", "")
+        if not algo_name:
+            algo_name = "search"
+
+        jsonl_path = checkpoint_dir / f"{algo_name}_candidates.jsonl"
+        if not jsonl_path.exists():
+            return []
+
+        candidates = []
+        with open(jsonl_path, "r") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    candidates.append(json.loads(line))
+        return candidates
+
     def _build_scene(
         self,
         concepts: List["Concept"],
@@ -360,6 +557,9 @@ class RandomSearch(SearchAlgorithm):
 
     Baseline algorithm for comparison.
     Returns 1 proposal per step (no anchor/probe distinction).
+
+    Uses config.max_depth for composition size to ensure consistency
+    with BeamSearch and ThompsonSampling.
     """
 
     def __init__(
@@ -367,12 +567,11 @@ class RandomSearch(SearchAlgorithm):
         config: SearchConfig,
         rule_engine: "RuleEngine",
         knowledge_bank: KnowledgeBank,
-        min_concepts: int = 1,
-        max_concepts: int = 5,
     ):
         super().__init__(config, rule_engine, knowledge_bank)
-        self.min_concepts = min_concepts
-        self.max_concepts = max_concepts
+        # Use config.max_depth for consistency with other algorithms
+        self.min_concepts = 1
+        self.max_concepts = config.max_depth
 
     def propose(
         self,
@@ -488,12 +687,16 @@ class BeamSearch(SearchAlgorithm):
         # Store catalog for action selection
         self._concept_catalog = concept_catalog
 
+        # Rebuild beam states if resuming from checkpoint
+        if hasattr(self, '_pending_beam_rebuild') and self._pending_beam_rebuild:
+            self._rebuild_beam_states(concept_catalog, engine)
+
         # First iteration: initialize beam
         if self.generation == 0:
             return self._init_beam(concept_catalog, engine)
 
         # Check depth limit
-        if self.generation >= self.config.max_depth:
+        if self.generation > self.config.max_depth:
             raise StopIteration("Max depth reached")
 
         # Expand beam
@@ -1024,6 +1227,101 @@ class BeamSearch(SearchAlgorithm):
 
         return proposals
 
+    # =========================================================================
+    # BeamSearch Checkpointing
+    # =========================================================================
+
+    def _get_checkpoint_state(self) -> Dict[str, Any]:
+        """Get BeamSearch-specific state for checkpointing."""
+        base_state = super()._get_checkpoint_state()
+
+        # Serialize beam states (without SceneIR and Concept objects)
+        beam_states = []
+        for state in self.beam:
+            beam_states.append({
+                "applied_ids": state.applied_ids,
+                "score": state.score,
+                "anchor_question": state.anchor_question,
+                "anchor_answer": state.anchor_answer,
+                "anchor_answer_option": state.anchor_answer_option,
+                "anchor_rule": state.anchor_rule,
+                "exhausted": state.exhausted,
+            })
+
+        base_state.update({
+            "generation": self.generation,
+            "beam_states": beam_states,
+            "visited_states": [list(s) for s in self.visited_states],
+        })
+        return base_state
+
+    def _restore_checkpoint_state(self, state: Dict[str, Any]) -> None:
+        """Restore BeamSearch-specific state from checkpoint."""
+        super()._restore_checkpoint_state(state)
+
+        self.generation = state.get("generation", 0)
+        self.visited_states = {frozenset(s) for s in state.get("visited_states", [])}
+
+        # Note: beam states are partially restored - concepts and scene_ir
+        # will be rebuilt in _rebuild_beam_states() when propose() is called.
+        self.beam = []
+        self._pending_beam_rebuild = []  # Store for rebuild
+        for bs in state.get("beam_states", []):
+            self._pending_beam_rebuild.append(bs)
+            self.beam.append(BeamState(
+                concepts=[],  # Will be rebuilt
+                applied_ids=bs["applied_ids"],
+                scene_ir=None,  # Will be rebuilt
+                score=bs["score"],
+                anchor_question=bs["anchor_question"],
+                anchor_answer=bs["anchor_answer"],
+                anchor_answer_option=bs["anchor_answer_option"],
+                anchor_rule=bs["anchor_rule"],
+                exhausted=bs["exhausted"],
+            ))
+
+        logger.info(f"Restored BeamSearch: generation={self.generation}, beam_size={len(self.beam)}")
+
+    def _rebuild_beam_states(
+        self,
+        concept_catalog: List["Concept"],
+        engine: "CompositionEngine",
+    ) -> None:
+        """Rebuild beam state concepts and scene_ir from applied_ids after checkpoint restore."""
+        if not hasattr(self, '_pending_beam_rebuild') or not self._pending_beam_rebuild:
+            return
+
+        concept_by_id = {c.id: c for c in concept_catalog}
+
+        for i, state in enumerate(self.beam):
+            if state.concepts:  # Already rebuilt
+                continue
+
+            # Get base concept IDs (strip instance suffixes like "on_sidewalk_0")
+            base_ids = []
+            for aid in state.applied_ids:
+                # Check if it's an instance ID (e.g., "on_sidewalk_0")
+                parts = aid.rsplit("_", 1)
+                if len(parts) == 2 and parts[1].isdigit():
+                    base_id = parts[0]
+                else:
+                    base_id = aid
+
+                if base_id in concept_by_id:
+                    base_ids.append(base_id)
+
+            # Rebuild concepts list
+            concepts = [concept_by_id[cid] for cid in base_ids if cid in concept_by_id]
+            state.concepts = concepts
+
+            # Rebuild scene_ir
+            if concepts:
+                ir, _ = self._build_scene(concepts, engine)
+                state.scene_ir = ir
+
+        self._pending_beam_rebuild = []
+        logger.info(f"Rebuilt {len(self.beam)} beam states from checkpoint")
+
 
 @dataclass
 class BeamState:
@@ -1071,6 +1369,9 @@ class ThompsonSampling(SearchAlgorithm):
     3. Greedily select k concepts using sampled weights
     4. Evaluate composition, observe failure y ∈ {0,1}
     5. Update posterior via Recursive Least Squares
+
+    Uses config.max_depth for composition size to ensure consistency
+    with BeamSearch and RandomSearch.
     """
 
     def __init__(
@@ -1081,8 +1382,6 @@ class ThompsonSampling(SearchAlgorithm):
         prior_mean: float = 0.5,        # Prior belief: 50% failure
         prior_variance: float = 1.0,    # Uncertainty in prior
         noise_variance: float = 0.25,   # Observation noise
-        min_composition_size: int = 1,
-        max_composition_size: int = 5,
         include_pairwise: bool = True,  # Include w_ij terms
     ):
         super().__init__(config, rule_engine, knowledge_bank)
@@ -1101,8 +1400,9 @@ class ThompsonSampling(SearchAlgorithm):
         self.prior_mean = prior_mean
         self.prior_variance = prior_variance
         self.noise_variance = noise_variance
-        self.min_size = min_composition_size
-        self.max_size = max_composition_size
+        # Use config.max_depth for consistency with other algorithms
+        self.min_size = 1
+        self.max_size = config.max_depth
         self.include_pairwise = include_pairwise
 
         # Track evaluated compositions
@@ -1184,11 +1484,13 @@ class ThompsonSampling(SearchAlgorithm):
         if self.is_done():
             raise StopIteration("Max iterations reached")
 
-        # Initialize on first call
+        # Always update concept references (needed after checkpoint restore)
+        self._concept_catalog = concept_catalog
+        self._concept_by_id = {c.id: c for c in concept_catalog}
+
+        # Initialize posterior on first call (skip if restored from checkpoint)
         if self.mu is None:
             self._initialize_posterior(concept_catalog)
-            self._concept_catalog = concept_catalog
-            self._concept_by_id = {c.id: c for c in concept_catalog}
 
         # Sample from posterior
         theta = np.random.multivariate_normal(self.mu, self.Sigma)
@@ -1196,11 +1498,12 @@ class ThompsonSampling(SearchAlgorithm):
         # Sample composition size
         k = random.randint(self.min_size, min(self.max_size, self.n_concepts))
 
-        # Greedy selection with validity checking
+        # Per-slot Thompson selection with MMR diversity
         max_attempts = 20
         for attempt in range(max_attempts):
             selected_concepts, applied_ids = self._greedy_select(
-                theta, k, engine
+                theta, k, engine,
+                diversity_lambda=self.config.diversity_lambda,
             )
 
             if selected_concepts is None:
@@ -1260,10 +1563,21 @@ class ThompsonSampling(SearchAlgorithm):
         theta: np.ndarray,
         k: int,
         engine: "CompositionEngine",
+        diversity_lambda: float = 0.7,
     ) -> Tuple[Optional[List["Concept"]], List[str]]:
         """
-        Greedily select k concepts based on sampled weights.
-        Respects preconditions at each step.
+        Select k concepts using per-slot Thompson sampling with MMR diversity.
+
+        Per-slot Thompson: Resample θ for each concept selection (not just once).
+        MMR: Score = λ * θ_c - (1-λ) * jaccard_similarity(c, already_selected)
+
+        This ensures proper exploration while avoiding redundant selections.
+
+        Args:
+            theta: Initial sampled weights (used for first slot, resampled after)
+            k: Number of concepts to select
+            engine: Composition engine for validity checking
+            diversity_lambda: Balance relevance vs diversity (1.0 = pure Thompson)
         """
         from scenic_builder.unified_scene_system import SceneIR
 
@@ -1274,23 +1588,50 @@ class ThompsonSampling(SearchAlgorithm):
         if engine.initializer:
             ir = engine.initializer.initialize_base_ir(ir)
 
-        # Get single-concept weights
-        concept_weights = [
-            (self.idx_to_concept[i], theta[i])
-            for i in range(self.n_concepts)
-        ]
+        for slot in range(k):
+            # Per-slot Thompson: resample θ for each slot (except first)
+            if slot > 0:
+                theta = np.random.multivariate_normal(self.mu, self.Sigma)
 
-        for _ in range(k):
-            # Sort remaining concepts by weight (descending)
-            remaining = [
-                (cid, w) for cid, w in concept_weights
-                if cid not in applied_ids
-            ]
-            remaining.sort(key=lambda x: x[1], reverse=True)
+            # Compute MMR scores for remaining concepts
+            remaining_with_scores = []
+            selected_indices = [self.concept_to_idx[cid] for cid in applied_ids]
+
+            for i in range(self.n_concepts):
+                cid = self.idx_to_concept[i]
+                if cid in applied_ids:
+                    continue
+
+                # Relevance = single concept weight + pairwise interactions with selected
+                relevance = theta[i]
+
+                # Add pairwise interaction terms: θ_{c,s} for each s in selected
+                if self.include_pairwise and selected_indices:
+                    for s_idx in selected_indices:
+                        # Get canonical pair order (smaller index first)
+                        i_lo, i_hi = (min(i, s_idx), max(i, s_idx))
+                        pair_idx = self.n_concepts + self._pair_to_index(i_lo, i_hi)
+                        relevance += theta[pair_idx]
+
+                # Similarity = Jaccard with already-selected concepts (from history)
+                if applied_ids:
+                    similarity = self._jaccard_cooccurrence(cid, applied_ids)
+                else:
+                    similarity = 0.0
+
+                # MMR score
+                mmr_score = diversity_lambda * relevance - (1 - diversity_lambda) * similarity
+                remaining_with_scores.append((cid, mmr_score))
+
+            if not remaining_with_scores:
+                break  # No more concepts to try
+
+            # Sort by MMR score (descending)
+            remaining_with_scores.sort(key=lambda x: x[1], reverse=True)
 
             # Try concepts in order until one passes preconditions
             found = False
-            for cid, weight in remaining:
+            for cid, score in remaining_with_scores:
                 concept = self._concept_by_id[cid]
                 result = engine.apply_concept(concept, ir, run_linter=True)
 
@@ -1307,6 +1648,33 @@ class ThompsonSampling(SearchAlgorithm):
             return None, []
 
         return selected, applied_ids
+
+    def _jaccard_cooccurrence(self, concept_id: str, selected_ids: List[str]) -> float:
+        """
+        Compute Jaccard-based co-occurrence similarity.
+
+        How often does concept_id appear with the selected concepts in history?
+        High value = concept frequently co-occurs with selected → penalize for diversity.
+        """
+        if not self.evaluated or not selected_ids:
+            return 0.0
+
+        selected_set = set(selected_ids)
+        cooccur_count = 0
+        concept_count = 0
+
+        for past_scene in self.evaluated:
+            if concept_id in past_scene:
+                concept_count += 1
+                # Check overlap with selected concepts
+                overlap = len(selected_set & past_scene)
+                if overlap > 0:
+                    cooccur_count += 1
+
+        if concept_count == 0:
+            return 0.0  # Never seen this concept → no penalty
+
+        return cooccur_count / concept_count
 
     def _update_internal(self, result: StepResult) -> None:
         """
@@ -1399,6 +1767,57 @@ class ThompsonSampling(SearchAlgorithm):
             self.idx_to_concept[i]: float(np.sqrt(self.Sigma[i, i]))
             for i in range(self.n_concepts)
         }
+
+    # =========================================================================
+    # ThompsonSampling Checkpointing
+    # =========================================================================
+
+    def _get_checkpoint_state(self) -> Dict[str, Any]:
+        """Get ThompsonSampling-specific state for checkpointing."""
+        base_state = super()._get_checkpoint_state()
+
+        base_state.update({
+            "n_concepts": self.n_concepts,
+            "n_features": self.n_features,
+            "concept_to_idx": self.concept_to_idx,
+            "idx_to_concept": self.idx_to_concept,
+            "mu": self.mu.tolist() if self.mu is not None else None,
+            "Sigma": self.Sigma.tolist() if self.Sigma is not None else None,
+            "evaluated": [list(s) for s in self.evaluated],
+            "prior_mean": self.prior_mean,
+            "prior_variance": self.prior_variance,
+            "noise_variance": self.noise_variance,
+            "min_size": self.min_size,
+            "max_size": self.max_size,
+            "include_pairwise": self.include_pairwise,
+        })
+        return base_state
+
+    def _restore_checkpoint_state(self, state: Dict[str, Any]) -> None:
+        """Restore ThompsonSampling-specific state from checkpoint."""
+        super()._restore_checkpoint_state(state)
+
+        self.n_concepts = state.get("n_concepts", 0)
+        self.n_features = state.get("n_features", 0)
+        self.concept_to_idx = state.get("concept_to_idx", {})
+        self.idx_to_concept = {int(k): v for k, v in state.get("idx_to_concept", {}).items()}
+        self.evaluated = {frozenset(s) for s in state.get("evaluated", [])}
+
+        # Restore numpy arrays
+        if state.get("mu") is not None:
+            self.mu = np.array(state["mu"])
+        if state.get("Sigma") is not None:
+            self.Sigma = np.array(state["Sigma"])
+
+        # Restore hyperparameters
+        self.prior_mean = state.get("prior_mean", 0.5)
+        self.prior_variance = state.get("prior_variance", 1.0)
+        self.noise_variance = state.get("noise_variance", 0.25)
+        self.min_size = state.get("min_size", 1)
+        self.max_size = state.get("max_size", 5)
+        self.include_pairwise = state.get("include_pairwise", True)
+
+        logger.info(f"Restored ThompsonSampling: n_concepts={self.n_concepts}, evaluated={len(self.evaluated)}")
 
 
 # =============================================================================

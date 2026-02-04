@@ -66,7 +66,6 @@ from scenic_builder.driving_concepts import (
     TownPreset,
     TrafficLightGreenAtIntersection,
     TrafficLightRedAtIntersection,
-    EmergencyVehicleOnShoulder,
     # Compositional entity concepts
     PedestrianEntity,
     ChildPedestrianEntity,
@@ -81,7 +80,6 @@ from scenic_builder.driving_concepts import (
     # Compositional modifier concepts
     OnSidewalk,
     OnLane,
-    OnShoulder,
     Near,
     Far,
     MakeClearNoon,
@@ -121,15 +119,18 @@ SERVER_CONFIG = ServerConfig(
 )
 
 # Search config (Phase 1 + Phase 2)
+# Beam budget: init (multiplier×width) + expands (width×probes×(depth-1))
+# With width=5, depth=5, probes=12, multiplier=3: 15 + 5×12×4 = 255 proposals
 SEARCH_CONFIG = SearchConfig(
     max_scenes=200,           # N scenes per algorithm in Phase 1
     n_samples=5,              # VLM samples per scene in Phase 1
     top_k=10,                 # K top scenes for Phase 2 verification
     phase2_samples=20,        # VLM samples per scene in Phase 2
-    beam_width=3,
-    max_depth=4,
-    probes_per_state=5,
+    beam_width=5,             # States to keep at each depth
+    max_depth=5,              # Max concepts per scene / max depth
+    probes_per_state=12,      # Concepts to try per beam state
     diversity_lambda=0.3,
+    init_beam_multiplier=3,   # Init tries 3×5=15 concepts
 )
 
 # P-value threshold for significance (results report multiple thresholds)
@@ -177,7 +178,6 @@ def get_driving_concepts():
         ObstructionAheadSimple(id="obstruction_far", name="Obstruction far", distance_range="far"),
     ])
 
-    concepts.append(EmergencyVehicleOnShoulder(id="emergency_shoulder", name="Emergency on shoulder"))
 
     # Compositional entities
     concepts.extend([
@@ -192,13 +192,16 @@ def get_driving_concepts():
         GarbageBinEntity(id="garbage_bin"),
     ])
 
-    # Compositional modifiers
+    # Compositional modifiers (location + distance)
     concepts.extend([
         OnSidewalk(id="on_sidewalk"),
         OnLane(id="on_lane"),
-        OnShoulder(id="on_shoulder"),
         Near(id="near"),
         Far(id="far"),
+    ])
+
+    # Weather modifiers
+    concepts.extend([
         MakeClearNoon(id="weather_clear_noon"),
         MakeHardRainNoon(id="weather_hard_rain"),
         MakeSoftRainMorning(id="weather_soft_rain"),
@@ -214,12 +217,16 @@ def get_driving_concepts():
 # EXPERIMENT RUNNER
 # =============================================================================
 
-def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False) -> Dict[str, Any]:
+def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False, checkpoint_dir=None) -> Dict[str, Any]:
     """
     Run one algorithm and return comprehensive stats.
 
     Uses ExperimentRunner for Phase 1 (with leave-one-out stats).
     Phase 2 is done separately to use consistent random baseline.
+
+    Args:
+        checkpoint_dir: If provided, enables checkpointing for crash recovery.
+                       Algorithm can be resumed if interrupted mid-search.
     """
     # Disable ExperimentRunner's Phase 2 - we do it separately with random baseline
     verification_off = VerificationConfig(enabled=False)
@@ -228,6 +235,8 @@ def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False) -> Di
     print(f"ALGORITHM: {algorithm.upper()}")
     print(f"{'='*60}")
     print(f"Budget: {SEARCH_CONFIG.max_scenes} scenes × {SEARCH_CONFIG.n_samples} samples")
+    if checkpoint_dir:
+        print(f"Checkpoint: {checkpoint_dir}")
 
     runner = ExperimentRunner(
         concepts=concepts,
@@ -238,6 +247,7 @@ def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False) -> Di
         verification_config=verification_off,
         algorithm=algorithm,
         dry_run=dry_run,
+        checkpoint_dir=checkpoint_dir,
     )
     result = runner.run()
 
@@ -285,6 +295,7 @@ def run_phase2_verification(
     background_samples: int,
     evaluator: Optional[Evaluator],
     dry_run: bool = False,
+    checkpoint_dir: Optional[Path] = None,
 ) -> Dict[str, Dict]:
     """
     Phase 2: Verify top-K from each algorithm against random's baseline.
@@ -297,8 +308,26 @@ def run_phase2_verification(
     print(f"{'='*60}")
     print(f"Background rate: {background_rate:.1%} ({background_failures}/{background_samples})")
 
+    # Load Phase 2 checkpoint if exists
+    phase2_checkpoint = {}
+    if checkpoint_dir:
+        phase2_ckpt_path = checkpoint_dir / "phase2_checkpoint.json"
+        if phase2_ckpt_path.exists():
+            with open(phase2_ckpt_path, "r") as f:
+                phase2_checkpoint = json.load(f)
+            print(f"Loaded Phase 2 checkpoint: {list(phase2_checkpoint.keys())}")
+
     for algo, data in algo_results.items():
         print(f"\n--- {algo.upper()} ---")
+
+        # Check if this algo already has Phase 2 results
+        if algo in phase2_checkpoint:
+            data["phase2_scenes"] = phase2_checkpoint[algo]["phase2_scenes"]
+            data["num_verified"] = phase2_checkpoint[algo]["num_verified"]
+            data["verified_rates"] = phase2_checkpoint[algo]["verified_rates"]
+            data["top_k_rates"] = phase2_checkpoint[algo]["top_k_rates"]
+            print(f"  [Loaded from checkpoint: {data['num_verified']} verified]")
+            continue
 
         phase2_scenes = []
         for i, scene in enumerate(data["top_k"]):
@@ -336,7 +365,7 @@ def run_phase2_verification(
 
             # Binomial test (leave-one-out not needed here - different sample set)
             binom_result = binomtest(failures, samples, background_rate, alternative='greater')
-            binomial_p = binom_result.pvalue
+            binomial_p = float(binom_result.pvalue)
 
             # Fisher's exact test
             scene_success = samples - failures
@@ -344,16 +373,17 @@ def run_phase2_verification(
                 [[failures, scene_success], [background_failures, background_samples - background_failures]],
                 alternative='greater'
             )
+            fisher_p = float(fisher_p)
 
-            is_verified = binomial_p < SIGNIFICANCE_LEVEL
+            is_verified = bool(binomial_p < SIGNIFICANCE_LEVEL)
 
             phase2_scene = {
                 "concept_ids": scene["concept_ids"],
                 "rule_name": scene["rule_name"],
-                "phase1_rate": scene["rate"],
-                "phase2_failures": failures,
-                "phase2_samples": samples,
-                "phase2_rate": rate,
+                "phase1_rate": float(scene["rate"]),
+                "phase2_failures": int(failures),
+                "phase2_samples": int(samples),
+                "phase2_rate": float(rate),
                 "binomial_p": binomial_p,
                 "fisher_p": fisher_p,
                 "is_verified": is_verified,
@@ -371,6 +401,19 @@ def run_phase2_verification(
         data["top_k_rates"] = [s["phase2_rate"] for s in phase2_scenes]
 
         print(f"  Verified: {data['num_verified']}/{len(phase2_scenes)}")
+
+        # Save Phase 2 checkpoint after each algorithm
+        if checkpoint_dir:
+            phase2_checkpoint[algo] = {
+                "phase2_scenes": phase2_scenes,
+                "num_verified": data["num_verified"],
+                "verified_rates": data["verified_rates"],
+                "top_k_rates": data["top_k_rates"],
+            }
+            phase2_ckpt_path = checkpoint_dir / "phase2_checkpoint.json"
+            with open(phase2_ckpt_path, "w") as f:
+                json.dump(phase2_checkpoint, f, indent=2)
+            print(f"  [Saved Phase 2 checkpoint]")
 
     return algo_results
 
@@ -495,6 +538,10 @@ def main():
     parser = argparse.ArgumentParser(description="Run driving VLM comparison experiment")
     parser.add_argument("--dry-run", action="store_true",
                         help="Run with simulated scores (no server needed)")
+    parser.add_argument("--resume", type=str, default=None,
+                        help="Resume from existing checkpoint directory (e.g., results/driving_comparison_minimal/experiment_20260202_083000)")
+    parser.add_argument("--no-checkpoint", action="store_true",
+                        help="Disable checkpointing (not recommended for long runs)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
@@ -504,9 +551,26 @@ def main():
     rules = RULES_EXT
     emitter = ScenicEmitter()
 
-    # Create results directory
+    # Create results/checkpoint directory
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    if args.resume:
+        # Resume from existing checkpoint
+        checkpoint_dir = Path(args.resume)
+        if not checkpoint_dir.exists():
+            print(f"ERROR: Checkpoint directory not found: {checkpoint_dir}")
+            return
+        timestamp = checkpoint_dir.name.replace("experiment_", "")
+        print(f"\nRESUMING from checkpoint: {checkpoint_dir}")
+    else:
+        # Create new checkpoint directory
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        checkpoint_dir = RESULTS_DIR / f"experiment_{timestamp}"
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.no_checkpoint:
+        checkpoint_dir = None
+        print("WARNING: Checkpointing disabled - progress will be lost on crash")
 
     print(f"\n{'='*60}")
     print("DRIVING VLM ADVERSARIAL SEARCH EXPERIMENT")
@@ -515,20 +579,37 @@ def main():
     print(f"Phase 2: Top-{SEARCH_CONFIG.top_k} × {SEARCH_CONFIG.phase2_samples} samples (vs random baseline)")
     print(f"Model: {SERVER_CONFIG.llm_name} (thinking={THINKING_LEVEL})")
     print(f"Algorithms: {ALGORITHMS}")
+    if checkpoint_dir:
+        print(f"Checkpoint directory: {checkpoint_dir}")
     if args.dry_run:
         print("MODE: DRY RUN (simulated scores)")
 
     # =========================================================================
-    # Run all algorithms (Phase 1)
+    # Run all algorithms (Phase 1) with checkpointing
     # =========================================================================
 
     algo_results: Dict[str, Dict] = {}
 
     for algo in ALGORITHMS:
         try:
-            algo_results[algo] = run_algorithm(algo, concepts, rules, emitter, dry_run=args.dry_run)
+            algo_results[algo] = run_algorithm(
+                algo, concepts, rules, emitter,
+                dry_run=args.dry_run,
+                checkpoint_dir=str(checkpoint_dir) if checkpoint_dir else None,
+            )
         except Exception as e:
             logger.exception(f"Error running {algo}: {e}")
+
+    # Save Phase 1 intermediate results (in case Phase 2 crashes)
+    if checkpoint_dir and algo_results:
+        try:
+            random_bg = algo_results.get("random", {}).get("comprehensive", {}).get("background", {})
+            bg_rate = random_bg.get("rate", 0.0)
+            phase1_path = RESULTS_DIR / f"experiment_{timestamp}_phase1.json"
+            save_results(algo_results, {}, bg_rate, timestamp, phase1_path)
+            print(f"Phase 1 intermediate results saved to {phase1_path}")
+        except Exception as e:
+            logger.warning(f"Could not save Phase 1 intermediate results: {e}")
 
     # Get background from random
     random_data = algo_results.get("random", {})
@@ -561,6 +642,7 @@ def main():
         background_samples,
         evaluator,
         dry_run=args.dry_run,
+        checkpoint_dir=checkpoint_dir,
     )
 
     # =========================================================================

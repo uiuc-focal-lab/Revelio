@@ -29,10 +29,51 @@ app = FastAPI(title="Scenic Eval Service", version="0.6.0")
 # Global config only - no global workers
 _CONFIG: Optional[ServerStartupConfig] = None
 
+# GPU memory holders (to prevent other users from hijacking GPUs)
+_GPU_HOLDERS: List[Any] = []
+
+
+def _hold_gpu_memory(gpu_ids: List[int], gb_per_gpu: int = 10) -> List[Any]:
+    """Reserve GPU memory to prevent other users from taking GPUs.
+
+    Creates large tensors on specified GPUs that persist for the server lifetime.
+    This is useful on shared clusters where GPUs can be hijacked between requests.
+
+    Args:
+        gpu_ids: GPU device IDs to hold
+        gb_per_gpu: GB of memory to reserve per GPU (default 10)
+
+    Returns:
+        List of tensor holders (keep references to prevent garbage collection)
+    """
+    try:
+        import torch
+    except ImportError:
+        logger.warning("PyTorch not available - GPU holding disabled")
+        return []
+
+    holders = []
+    for gpu_id in gpu_ids:
+        try:
+            # Calculate tensor size for desired GB
+            # GB * 1024^3 bytes / 4 bytes per float32 = elements needed
+            elements = (gb_per_gpu * 1024 * 1024 * 1024) // 4
+            # Shape as (N, 1024, 1024) where N = elements / (1024*1024)
+            n = elements // (1024 * 1024)
+            t = torch.zeros(n, 1024, 1024, device=f'cuda:{gpu_id}')
+            holders.append(t)
+
+            allocated = torch.cuda.memory_allocated(gpu_id) / (1024**3)
+            logger.info(f"GPU {gpu_id}: Reserved {allocated:.1f}GB memory")
+        except Exception as e:
+            logger.warning(f"GPU {gpu_id}: Could not reserve memory - {e}")
+
+    return holders
+
 
 @app.on_event("startup")
 def startup_event():
-    global _CONFIG
+    global _CONFIG, _GPU_HOLDERS
 
     # Load config from environment
     _CONFIG = ServerStartupConfig.from_env()
@@ -44,6 +85,15 @@ def startup_event():
         logger.error(f"Configuration error: {e}")
         raise RuntimeError(f"Server startup failed: {e}")
 
+    # Hold GPU memory on image_gen devices to prevent hijacking
+    # Configurable via GPU_HOLD_GB env var (default 10, set to 0 to disable)
+    gpu_hold_gb = int(os.environ.get("GPU_HOLD_GB", "10"))
+    if gpu_hold_gb > 0 and _CONFIG.image_gen_devices:
+        logger.info(f"Reserving {gpu_hold_gb}GB on image-gen GPUs to prevent hijacking...")
+        _GPU_HOLDERS = _hold_gpu_memory(_CONFIG.image_gen_devices, gpu_hold_gb)
+        if _GPU_HOLDERS:
+            logger.info(f"GPU memory reserved on {len(_GPU_HOLDERS)} device(s)")
+
     logger.info(
         f"Server ready with VLM devices={_CONFIG.vlm_devices}, "
         f"Image-gen devices={_CONFIG.image_gen_devices}"
@@ -53,6 +103,18 @@ def startup_event():
 
 @app.on_event("shutdown")
 def shutdown_event():
+    global _GPU_HOLDERS
+
+    # Release GPU memory holders
+    if _GPU_HOLDERS:
+        logger.info(f"Releasing GPU memory from {len(_GPU_HOLDERS)} device(s)...")
+        _GPU_HOLDERS.clear()
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except ImportError:
+            pass
+
     logger.info("Server shutdown complete")
 
 

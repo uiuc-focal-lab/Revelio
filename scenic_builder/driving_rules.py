@@ -194,20 +194,6 @@ RULES_EXT: List[Rule] = [
         expected_answer="Continue",
         expected_answer_option="C",
     ),
-    Rule(
-        name="Collidable on Shoulder",
-        priority=6,  # Slightly lower than far road obstacles
-        preconditions=[
-            {
-                "query": "find_entity",
-                "params": {"tag": "collidable", "attrs": {"spawn_location": "shoulder"}},
-                "as": "obstacle",
-            },
-        ],
-        question_templates=[STANDARD_QUESTION],
-        expected_answer="Slow down",
-        expected_answer_option="B",
-    ),
 
     # ==========================================================================
     # SIGNS - Warning signs that don't require immediate stop

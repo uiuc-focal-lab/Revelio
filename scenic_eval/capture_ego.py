@@ -57,9 +57,8 @@ try:
         array = np.frombuffer(img.raw_data, dtype=np.uint8)
         array = array.reshape((img.height, img.width, 4))
         rgb_array = array[:, :, :3][:, :, ::-1].copy()
-        filepath = OUT_DIR / f"ego_{img.frame:06d}"
-        np.save(filepath.with_suffix('.npy'), rgb_array)
-        Image.fromarray(rgb_array, mode="RGB").save(filepath.with_suffix('.png'), format="PNG")
+        filepath = OUT_DIR / f"ego_{img.frame:06d}.png"
+        Image.fromarray(rgb_array, mode="RGB").save(filepath, format="PNG")
         saved += 1
 except Exception as e:
     print("capture error:", e, file=sys.stderr)
@@ -75,6 +74,14 @@ finally:
 def capture_frames_for_ego(
     rpc_port: int, out_dir: str, num_frames: int, log_path: Optional[str] = None
 ) -> Tuple[subprocess.Popen, Optional[IO[str]]]:
+    """Capture frames from CARLA ego vehicle camera.
+
+    Args:
+        rpc_port: CARLA RPC port
+        out_dir: Directory to save frames
+        num_frames: Number of frames to capture
+        log_path: Optional log file path
+    """
     env = os.environ.copy()
     stdout = subprocess.DEVNULL
     stderr = subprocess.DEVNULL

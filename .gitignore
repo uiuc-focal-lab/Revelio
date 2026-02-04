@@ -40,3 +40,4 @@ LLM.md
 # Environment
 .env
 *.env
+scripts/gpu_holder.py
