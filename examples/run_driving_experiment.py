@@ -99,6 +99,23 @@ from scenic_builder import ExperimentRunner
 logger = logging.getLogger(__name__)
 
 
+def to_python_types(obj):
+    """Recursively convert numpy types to Python native types for JSON serialization."""
+    if isinstance(obj, dict):
+        return {k: to_python_types(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [to_python_types(v) for v in obj]
+    elif isinstance(obj, np.bool_):
+        return bool(obj)
+    elif isinstance(obj, np.integer):
+        return int(obj)
+    elif isinstance(obj, np.floating):
+        return float(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    return obj
+
+
 # =============================================================================
 # EXPERIMENT CONFIGURATION
 # =============================================================================
@@ -461,15 +478,15 @@ def run_cross_algorithm_comparison(algo_results: Dict[str, Dict]) -> Dict[str, A
                 comparison["tests"][algo] = {
                     "U_statistic": float(u_stat),
                     "p_value": float(mw_p),
-                    "significant": mw_p < 0.05,
+                    "significant": bool(mw_p < 0.05),  # Convert numpy bool to Python bool
                 }
                 sig = "*" if mw_p < 0.05 else ""
                 print(f"  {algo} vs random: U={u_stat:.1f}, p={mw_p:.4f} {sig}")
 
                 # Effect size (rank-biserial correlation)
                 n1, n2 = len(algo_rates), len(random_rates)
-                r = 1 - (2 * u_stat) / (n1 * n2)  # Rank-biserial
-                comparison["tests"][algo]["effect_size_r"] = float(r)
+                r = float(1 - (2 * u_stat) / (n1 * n2))  # Rank-biserial
+                comparison["tests"][algo]["effect_size_r"] = r
                 print(f"    Effect size (r): {r:.3f}")
             except Exception as e:
                 print(f"  {algo} vs random: Error - {e}")
@@ -521,6 +538,9 @@ def save_results(
                 for s in data.get("phase2_scenes", [])
             ],
         }
+
+    # Convert all numpy types to Python native types for JSON serialization
+    output = to_python_types(output)
 
     with open(output_path, "w") as f:
         json.dump(output, f, indent=2)

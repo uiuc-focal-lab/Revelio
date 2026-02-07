@@ -154,13 +154,15 @@ class SearchAlgorithm(ABC):
             else:
                 logger.warning(f"All {len(result.proposal_results)} proposals failed (no error messages)")
 
-        # Get best proposal (if any succeeded)
+        # Track ALL valid proposals as candidates (not just best)
+        # This ensures fair comparison across algorithms (beam evaluates many per iteration)
+        for pr in result.proposal_results:
+            if not pr.server_error and not pr.all_parse_errors:
+                self._track_candidate(pr)
+
+        # Min-Max Protocol: Update anchor based on best proposal
         best = result.best_proposal
         if best is not None:
-            # Track candidate
-            self._track_candidate(best)
-
-            # Min-Max Protocol: Update anchor if best question changed
             best_question = best.proposal.question
             if best_question != self.current_anchor_question:
                 logger.info(
