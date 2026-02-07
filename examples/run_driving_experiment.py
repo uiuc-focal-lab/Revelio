@@ -59,7 +59,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from scenic_builder.driving_concepts import (
     # Infrastructure concepts
     ChainBarrierSegment,
-    DebrisAhead,
     IntersectionEgo,
     ObstructionAheadSimple,
     RoadDebrisPatch,
@@ -187,10 +186,9 @@ def get_driving_concepts():
 
     # Obstacles/debris
     concepts.extend([
-        DebrisAhead(id="debris_near", name="Debris near", distance_range="near"),
-        DebrisAhead(id="debris_far", name="Debris far", distance_range="far"),
-        RoadDebrisPatch(id="debris_patch_near", name="Road debris near", distance_range="near"),
-        RoadDebrisPatch(id="debris_patch_far", name="Road debris far", distance_range="far"),
+        # Removed duplicate DebrisAhead - RoadDebrisPatch does the same thing
+        RoadDebrisPatch(id="debris_near", name="Road debris near", distance_range="near"),
+        RoadDebrisPatch(id="debris_far", name="Road debris far", distance_range="far"),
         ObstructionAheadSimple(id="obstruction_near", name="Obstruction near", distance_range="near"),
         ObstructionAheadSimple(id="obstruction_far", name="Obstruction far", distance_range="far"),
     ])

@@ -1514,6 +1514,18 @@ class ThompsonSampling(SearchAlgorithm):
 
         # Per-slot Thompson selection with MMR diversity
         max_attempts = 50  # Increased from 20 to allow more exploration
+
+        # Debug counters
+        already_evaluated_count = 0
+        no_valid_concepts_count = 0
+        no_rule_match_count = 0
+        build_failed_count = 0
+
+        logger.debug(
+            f"Thompson iteration {self.iteration}: evaluated_set_size={len(self.evaluated)}, "
+            f"target_k={k}, max_attempts={max_attempts}"
+        )
+
         for attempt in range(max_attempts):
             selected_concepts, applied_ids = self._greedy_select(
                 theta, k, engine,
@@ -1521,6 +1533,7 @@ class ThompsonSampling(SearchAlgorithm):
             )
 
             if selected_concepts is None:
+                no_valid_concepts_count += 1
                 # Resample theta for diversity
                 theta = np.random.multivariate_normal(self.mu, self.Sigma)
                 continue
@@ -1528,6 +1541,7 @@ class ThompsonSampling(SearchAlgorithm):
             # Check if already evaluated
             state_hash = frozenset(applied_ids)
             if state_hash in self.evaluated:
+                already_evaluated_count += 1
                 # Resample theta for diversity
                 theta = np.random.multivariate_normal(self.mu, self.Sigma)
                 continue
@@ -1535,10 +1549,12 @@ class ThompsonSampling(SearchAlgorithm):
             # Match rule to get question
             ir, _ = self._build_scene(selected_concepts, engine)
             if ir is None:
+                build_failed_count += 1
                 continue
 
             match = self._match_rule(ir)
             if match is None:
+                no_rule_match_count += 1
                 continue
 
             # Success - create proposal
@@ -1561,8 +1577,8 @@ class ThompsonSampling(SearchAlgorithm):
             }
 
             logger.info(
-                f"Thompson Sampling iteration {self.iteration}: "
-                f"concepts={applied_ids}, rule={match['rule_name']}"
+                f"Thompson iteration {self.iteration}: concepts={applied_ids}, "
+                f"rule={match['rule_name']}, attempts={attempt+1}"
             )
 
             return EvalRequest(
@@ -1570,6 +1586,16 @@ class ThompsonSampling(SearchAlgorithm):
                 n_samples=self.config.n_samples,
             )
 
+        # Log why we failed
+        logger.warning(
+            f"Thompson STOPPED at iteration {self.iteration}: "
+            f"evaluated_set={len(self.evaluated)}, "
+            f"failures in {max_attempts} attempts: "
+            f"already_evaluated={already_evaluated_count}, "
+            f"no_valid_concepts={no_valid_concepts_count}, "
+            f"build_failed={build_failed_count}, "
+            f"no_rule_match={no_rule_match_count}"
+        )
         raise StopIteration(f"Could not find valid composition after {max_attempts} attempts")
 
     def _greedy_select(
