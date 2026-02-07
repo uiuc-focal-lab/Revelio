@@ -1513,7 +1513,7 @@ class ThompsonSampling(SearchAlgorithm):
         k = random.randint(self.min_size, min(self.max_size, self.n_concepts))
 
         # Per-slot Thompson selection with MMR diversity
-        max_attempts = 20
+        max_attempts = 50  # Increased from 20 to allow more exploration
         for attempt in range(max_attempts):
             selected_concepts, applied_ids = self._greedy_select(
                 theta, k, engine,

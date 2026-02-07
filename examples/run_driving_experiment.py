@@ -146,7 +146,7 @@ SEARCH_CONFIG = SearchConfig(
     beam_width=5,             # States to keep at each depth
     max_depth=5,              # Max concepts per scene / max depth
     probes_per_state=12,      # Concepts to try per beam state
-    diversity_lambda=0.3,
+    diversity_lambda=0.5,     # Balance relevance vs diversity (was 0.3, too much diversity)
     init_beam_multiplier=3,   # Init tries 3×5=15 concepts
 )
 
