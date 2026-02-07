@@ -805,6 +805,12 @@ class BeamSearch(SearchAlgorithm):
             f"(will MMR select {self.config.beam_width} after eval)"
         )
 
+        # Limit to remaining budget
+        remaining_budget = self.config.max_scenes - self.scenes_evaluated
+        if len(proposals) > remaining_budget:
+            logger.info(f"Limiting init proposals from {len(proposals)} to {remaining_budget} (budget)")
+            proposals = proposals[:remaining_budget]
+
         # Log each proposal
         self._log_proposals(proposals, "INIT")
 
@@ -875,6 +881,12 @@ class BeamSearch(SearchAlgorithm):
             f"Expanding {len(self.beam)} beam states ({active_states} active, {newly_exhausted} newly exhausted) → "
             f"{unique_scenes} unique scenes, {len(proposals)} proposals"
         )
+
+        # Limit to remaining budget
+        remaining_budget = self.config.max_scenes - self.scenes_evaluated
+        if len(proposals) > remaining_budget:
+            logger.info(f"Limiting proposals from {len(proposals)} to {remaining_budget} (budget)")
+            proposals = proposals[:remaining_budget]
 
         # Log each proposal
         self._log_proposals(proposals, f"GEN{self.generation}")
