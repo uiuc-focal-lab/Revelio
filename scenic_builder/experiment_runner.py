@@ -472,13 +472,18 @@ class ExperimentRunner:
                 eval_request = self.search.propose(self.concepts, self.composition_engine)
                 step_result = self.evaluator.evaluate(eval_request)
 
-                if step_result.best_proposal:
-                    best = step_result.best_proposal
-                    logger.info(f"[{iteration}] best={best.mean_failure:.1%} concepts={best.proposal.concept_ids}")
+                # Save ALL valid proposals to JSONL (crash-safe)
+                # Not just the best - beam evaluates many per iteration
+                valid_count = 0
+                for pr in step_result.proposal_results:
+                    if not pr.server_error and not pr.all_parse_errors:
+                        valid_count += 1
+                        if self.checkpoint_dir:
+                            self.search.append_candidate_jsonl(self.checkpoint_dir, pr)
 
-                    # Save candidate to JSONL immediately (crash-safe)
-                    if self.checkpoint_dir:
-                        self.search.append_candidate_jsonl(self.checkpoint_dir, best)
+                best = step_result.best_proposal
+                if best:
+                    logger.info(f"[{iteration}] best={best.mean_failure:.1%} concepts={best.proposal.concept_ids} ({valid_count} valid proposals)")
 
                 self.search.update(step_result)
 
