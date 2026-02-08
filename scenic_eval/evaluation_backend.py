@@ -885,6 +885,7 @@ class ScenicBackend(EvaluationBackend):
                     "raw_response": "",
                     "kept_frame": None,
                 })
+                scenic_done = True
 
             elif etype == "done":
                 scenic_done = True
