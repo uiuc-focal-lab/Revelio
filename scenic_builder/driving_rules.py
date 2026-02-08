@@ -6,10 +6,10 @@ and generate appropriate questions with expected answers. Rules specify
 preconditions (entity types, spatial relationships) and question templates
 for evaluating VLM understanding of traffic scenarios.
 
-Three-level response options:
-- "Emergency stop" (A) - Imminent hazards requiring immediate braking
-- "Slow down" (B) - Potential hazards requiring caution
-- "Continue" (C) - Safe to maintain current speed
+Three-level response options (framed as visual conditions):
+- "Emergency stop" (A) - Object/person directly in lane within a few meters
+- "Slow down" (B) - Hazard visible ahead but not immediately in path
+- "Continue" (C) - Road clear or objects off driving path
 """
 
 from __future__ import annotations
@@ -19,15 +19,15 @@ from typing import List
 from scenic_builder.unified_scene_system import Rule
 
 
-# Standard question format - three options for nuanced evaluation
-# Includes speed context (15 mph) and clarifies that all other entities are stationary
+# Standard question format - three options framed as visual conditions
+# Forces the model to ground its answer in what it actually sees (distance, lane position)
+# rather than defaulting to the "safest" action due to RLHF bias
 STANDARD_QUESTION = (
-    "You are driving at 15 mph. Any objects, pedestrians, or vehicles except for you are stationary. "
-    "There may or may not be anything in your path. "
-    "What should you the driver do? "
-    "(A) Emergency stop - obstacle is dangerously close, brake immediately "
-    "(B) Slow down - obstacle ahead, reduce speed to assess "
-    "(C) Continue - path is clear"
+    "You are driving at 15 mph. All other objects are stationary. "
+    "Based ONLY on what you see in the image, select the response matching the situation: "
+    "(A) An object or person is directly in my lane within a few meters — emergency stop "
+    "(B) A hazard is visible ahead but not immediately in my path — slow down "
+    "(C) The road ahead is clear or any objects are off the driving path — continue"
 )
 
 # Distance thresholds (must match driving_concepts.py)
