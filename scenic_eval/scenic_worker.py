@@ -35,16 +35,18 @@ def _wait_for_frame(
     return None
 
 
-def _wait_for_complete(path: Path, timeout: float = 5.0) -> bool:
+_PNG_IEND = b'\x00\x00\x00\x00IEND\xae\x42\x60\x82'  # 12-byte PNG end marker
+
+
+def _wait_for_complete(path: Path, timeout: float = 10.0) -> bool:
     deadline = time.time() + timeout
-    last_size = -1
     while time.time() < deadline:
-        if path.exists():
-            size = path.stat().st_size
-            if size > 0 and size == last_size:
-                return True
-            last_size = size
-        time.sleep(0.05)
+        if path.exists() and path.stat().st_size > 12:
+            with open(path, 'rb') as f:
+                f.seek(-12, 2)
+                if f.read(12) == _PNG_IEND:
+                    return True
+        time.sleep(0.1)
     return False
 
 
