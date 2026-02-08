@@ -183,17 +183,16 @@ class Evaluator:
                 frame_path=d.get("kept_frame", d.get("frame_path")),
             ))
 
-        all_parse_errors = all(s.parse_error for s in sample_results) if sample_results else True
+        # Any parse error means the proposal is unusable — treat as no info
+        all_parse_errors = any(s.parse_error for s in sample_results) if sample_results else True
 
         mean_failure = 0.0
         variance = 0.0
         if sample_results and not all_parse_errors:
-            valid = [s for s in sample_results if not s.parse_error]
-            failures = sum(1 for s in valid if not s.correct)
-            n = len(valid)
-            if n > 0:
-                mean_failure = failures / n
-                variance = mean_failure * (1 - mean_failure) / n if n > 1 else 0.0
+            failures = sum(1 for s in sample_results if not s.correct)
+            n = len(sample_results)
+            mean_failure = failures / n
+            variance = mean_failure * (1 - mean_failure) / n if n > 1 else 0.0
 
         concept_scores = {}
         for cs in response.get("concept_scores", []):

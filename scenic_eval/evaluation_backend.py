@@ -41,6 +41,15 @@ def _get_run_result_class():
     return RunResult
 
 
+# Gemini 3 thinking tokens share the max_output_tokens budget.
+# Add overhead so the actual response isn't truncated.
+_THINKING_OVERHEAD = {"minimal": 0, "low": 1024, "medium": 2048, "high": 4096}
+
+
+def _thinking_token_overhead(thinking_level: str) -> int:
+    return _THINKING_OVERHEAD.get(thinking_level, 0)
+
+
 def parse_tf_response(response_text: str, num_statements: int) -> Optional[List[bool]]:
     """Parse T,F format response from VLM."""
     text = response_text.upper().strip()
@@ -389,6 +398,8 @@ class ImageGenBackend(EvaluationBackend):
         )
         # Use higher token limit for combined response
         max_tokens = max(req.max_new_tokens, 200) if num_statements > 0 else req.max_new_tokens
+        # Gemini 3 thinking tokens share the max_output_tokens budget
+        max_tokens += _thinking_token_overhead(req.thinking_level)
 
         request_log.info(f"Combined prompt ({num_statements} statements):\n{combined_prompt}")
 
@@ -553,6 +564,7 @@ class ImageGenBackend(EvaluationBackend):
                     "seed": r["seed"],
                     "status": r["status"],
                     "error": r.get("error", ""),
+                    "raw_response": r.get("response", ""),
                     "kept_frame": r.get("frame_path"),
                 })
 
@@ -589,19 +601,22 @@ class ImageGenBackend(EvaluationBackend):
             sample_details.append(SampleDetail(
                 seed=entry["seed"],
                 correct=False,
-                model_response="",
+                model_response=entry.get("raw_response", ""),
                 parse_error=entry["status"] == "vlm_error",
                 frame_path=entry.get("kept_frame"),
             ))
 
         logger.info(f"ImageGen complete: {total} success, {len(failure_entries)} failed, accuracy={accuracy}")
 
-        # Log failures with error details
+        # Log failures with error details and raw VLM response
         if failure_entries:
             request_log.info("=" * 50)
             request_log.info("FAILURES:")
             for entry in failure_entries:
                 request_log.error(f"  Sample seed={entry['seed']}: {entry['status']} - {entry.get('error', 'unknown')}")
+                raw = entry.get("raw_response", "")
+                if raw:
+                    request_log.error(f"    raw response: {raw[:300]}")
 
         # Log final results
         request_log.info("=" * 50)
@@ -770,6 +785,8 @@ class ScenicBackend(EvaluationBackend):
             req.prompt, req.concept_statements
         )
         max_tokens = max(req.max_new_tokens, 200) if num_statements > 0 else req.max_new_tokens
+        # Gemini 3 thinking tokens share the max_output_tokens budget
+        max_tokens += _thinking_token_overhead(req.thinking_level)
         request_log.info(f"Combined prompt ({num_statements} statements):\n{combined_prompt}")
 
         # Track statement values from ALL samples for aggregation
