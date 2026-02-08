@@ -175,13 +175,11 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
             logf.write(
                 "[STDOUT]\n" + scenic_stdout + "\n[STDERR]\n" + scenic_stderr + "\n"
             )
+        # Wait for PNG to be fully written before killing capture subprocess
         if kept is not None and kept.exists():
-            time.sleep(0.2)
-            for _ in range(5):
-                size = kept.stat().st_size
-                time.sleep(0.05)
-                if kept.stat().st_size == size and size > 0:
-                    break
+            if not _wait_for_complete(kept, timeout=15.0):
+                _log_to_file(scenic_log_path, f"[CARLA] PNG incomplete after timeout: {kept.name}", "WARNING")
+                kept = None  # Treat as no frame
 
         if cap_proc.poll() is None:
             try:
