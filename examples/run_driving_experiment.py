@@ -46,6 +46,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -607,15 +608,20 @@ def main():
     # =========================================================================
 
     algo_results: Dict[str, Dict] = {}
+    algo_timings: Dict[str, float] = {}
+    experiment_start = time.time()
 
     for algo in ALGORITHMS:
         try:
+            algo_start = time.time()
             algo_results[algo] = run_algorithm(
                 algo, concepts, rules, emitter,
                 dry_run=args.dry_run,
                 checkpoint_dir=str(checkpoint_dir) if checkpoint_dir else None,
             )
+            algo_timings[algo] = time.time() - algo_start
         except Exception as e:
+            algo_timings[algo] = time.time() - algo_start
             logger.exception(f"Error running {algo}: {e}")
 
     # Save Phase 1 intermediate results (in case Phase 2 crashes)
@@ -653,6 +659,7 @@ def main():
             knowledge_bank=knowledge_bank,
         )
 
+    phase2_start = time.time()
     algo_results = run_phase2_verification(
         algo_results,
         background_rate,
@@ -662,12 +669,14 @@ def main():
         dry_run=args.dry_run,
         checkpoint_dir=checkpoint_dir,
     )
+    phase2_time = time.time() - phase2_start
 
     # =========================================================================
     # Cross-algorithm comparison (Mann-Whitney U)
     # =========================================================================
 
     comparison = run_cross_algorithm_comparison(algo_results)
+    total_time = time.time() - experiment_start
 
     # =========================================================================
     # Save results
@@ -675,6 +684,29 @@ def main():
 
     output_path = RESULTS_DIR / f"experiment_{timestamp}.json"
     save_results(algo_results, comparison, background_rate, timestamp, output_path)
+
+    # =========================================================================
+    # Save timing log
+    # =========================================================================
+
+    timing_path = RESULTS_DIR / f"experiment_{timestamp}_timing.txt"
+    with open(timing_path, "w") as tf:
+        tf.write(f"Experiment Timing Log\n")
+        tf.write(f"Timestamp: {timestamp}\n")
+        tf.write(f"Model: {SERVER_CONFIG.llm_name} (thinking={THINKING_LEVEL})\n")
+        tf.write(f"Config: {SEARCH_CONFIG.max_scenes} scenes × {SEARCH_CONFIG.n_samples} samples\n")
+        tf.write(f"{'='*50}\n\n")
+        tf.write(f"Phase 1 (per algorithm):\n")
+        for algo in ALGORITHMS:
+            t = algo_timings.get(algo, 0)
+            tf.write(f"  {algo:<12} {t:>8.1f}s  ({t/60:>6.1f}m)\n")
+        phase1_total = sum(algo_timings.values())
+        tf.write(f"  {'TOTAL':<12} {phase1_total:>8.1f}s  ({phase1_total/60:>6.1f}m)\n")
+        tf.write(f"\nPhase 2 (verification):\n")
+        tf.write(f"  {'all algos':<12} {phase2_time:>8.1f}s  ({phase2_time/60:>6.1f}m)\n")
+        tf.write(f"\nTotal experiment time:\n")
+        tf.write(f"  {'TOTAL':<12} {total_time:>8.1f}s  ({total_time/60:>6.1f}m)  ({total_time/3600:>5.1f}h)\n")
+    print(f"\nTiming log saved to {timing_path}")
 
     # =========================================================================
     # Final summary

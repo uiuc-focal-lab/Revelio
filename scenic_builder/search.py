@@ -144,15 +144,21 @@ class SearchAlgorithm(ABC):
         # Track history and budget
         self.history.append(result)
         self.iteration += 1
-        self.scenes_evaluated += len(result.proposal_results)
+
+        # Only count valid proposals toward budget (errors give no signal)
+        valid_count = sum(
+            1 for pr in result.proposal_results
+            if not pr.server_error and not pr.all_parse_errors
+        )
+        self.scenes_evaluated += valid_count
 
         # Log failure details for debugging
         if result.all_failed:
             error_msgs = [pr.error_message for pr in result.proposal_results if pr.error_message]
             if error_msgs:
-                logger.warning(f"All {len(result.proposal_results)} proposals failed. Errors: {error_msgs[:3]}")
+                logger.warning(f"All {len(result.proposal_results)} proposals failed (not counted toward budget). Errors: {error_msgs[:3]}")
             else:
-                logger.warning(f"All {len(result.proposal_results)} proposals failed (no error messages)")
+                logger.warning(f"All {len(result.proposal_results)} proposals failed (not counted toward budget, no error messages)")
 
         # Track ALL valid proposals as candidates (not just best)
         # This ensures fair comparison across algorithms (beam evaluates many per iteration)
@@ -1379,13 +1385,15 @@ class ThompsonSampling(SearchAlgorithm):
 
     Algorithm (per iteration):
     1. Sample θ ~ N(μ, Σ)           # Sample from posterior
-    2. Sample k ~ Uniform           # Sample composition size
-    3. Greedily select k concepts using sampled weights
-    4. Evaluate composition, observe failure y ∈ {0,1}
+    2. Score ALL valid compositions: score(S) = φ(S)^T θ
+    3. Pick S* = argmax over non-evaluated compositions
+    4. Evaluate composition, observe failure y
     5. Update posterior via Recursive Least Squares
 
-    Uses config.max_depth for composition size to ensure consistency
-    with BeamSearch and RandomSearch.
+    On first call, enumerates all C(n, 1..max_depth) concept combinations,
+    filters to those that build successfully and match a rule, and precomputes
+    feature indices for vectorized scoring. This is exact Thompson sampling
+    (no greedy approximation).
     """
 
     def __init__(
@@ -1396,7 +1404,7 @@ class ThompsonSampling(SearchAlgorithm):
         prior_mean: float = 0.5,        # Prior belief: 50% failure
         prior_variance: float = 1.0,    # Uncertainty in prior
         noise_variance: float = 0.25,   # Observation noise
-        include_pairwise: bool = True,  # Include w_ij terms
+        include_pairwise: bool = False,  # Disabled: 465 params needs ~2K+ obs, 30 params feasible at budget=200
     ):
         super().__init__(config, rule_engine, knowledge_bank)
 
@@ -1421,6 +1429,9 @@ class ThompsonSampling(SearchAlgorithm):
 
         # Track evaluated compositions
         self.evaluated: Set[frozenset] = set()
+
+        # Precomputed valid compositions (initialized on first propose)
+        self._compositions_ready = False
 
         # Pending proposal for posterior update
         self._pending_proposal: Optional[Dict] = None
@@ -1483,17 +1494,142 @@ class ThompsonSampling(SearchAlgorithm):
         # Triangular indexing: sum of (n-1) + (n-2) + ... + (n-i) + (j-i-1)
         return i * self.n_concepts - (i * (i + 1)) // 2 + j - i - 1
 
+    def _precompute_compositions(
+        self,
+        concept_catalog: List["Concept"],
+        engine: "CompositionEngine",
+    ) -> None:
+        """
+        Enumerate all valid compositions and precompute scoring structures.
+
+        For each combination of 1..max_size concepts:
+        - Apply in canonical order (non-modifiers first, modifiers last)
+        - Check if build succeeds and a rule matches
+        - Store valid compositions with precomputed feature indices
+
+        This enables exact Thompson sampling: argmax over ALL valid
+        compositions instead of the greedy approximation.
+        """
+        from itertools import combinations
+        from scenic_builder.unified_scene_system import SceneIR
+
+        # Canonical ordering: non-modifiers before modifiers
+        # (modifiers like Near, Far, OnLane need entities to exist first)
+        modifier_ids = {c.id for c in concept_catalog if _is_modifier_concept(c)}
+        canonical_order = {}
+        for c in concept_catalog:
+            canonical_order[c.id] = (1 if c.id in modifier_ids else 0, c.id)
+
+        all_ids = [c.id for c in concept_catalog]
+
+        valid: Dict[frozenset, Dict] = {}  # key -> composition info
+        total = 0
+        skipped_build = 0
+        skipped_rule = 0
+
+        for k in range(self.min_size, self.max_size + 1):
+            k_total = 0
+            k_valid = 0
+            for combo in combinations(all_ids, k):
+                total += 1
+                k_total += 1
+
+                # Sort by canonical order
+                sorted_ids = sorted(combo, key=lambda cid: canonical_order[cid])
+
+                # Build scene
+                ir = SceneIR()
+                if engine.initializer:
+                    ir = engine.initializer.initialize_base_ir(ir)
+
+                applied_base_ids = []
+                for cid in sorted_ids:
+                    concept = self._concept_by_id[cid]
+                    result = engine.apply_concept(concept, ir, run_linter=True)
+                    if result.success:
+                        applied_base_ids.append(cid)
+
+                if not applied_base_ids:
+                    skipped_build += 1
+                    continue
+
+                # Check rule match
+                match = self._match_rule(ir)
+                if match is None:
+                    skipped_rule += 1
+                    continue
+
+                # Deduplicate by effective composition
+                key = frozenset(applied_base_ids)
+                if key in valid:
+                    continue
+
+                # Compute feature indices for fast scoring
+                indices = [self.concept_to_idx[cid] for cid in applied_base_ids]
+                feat_indices = list(indices)  # single features
+
+                if self.include_pairwise and len(indices) >= 2:
+                    pair_offset = self.n_concepts
+                    for i_pos, idx_i in enumerate(indices):
+                        for idx_j in indices[i_pos + 1:]:
+                            a, b = min(idx_i, idx_j), max(idx_i, idx_j)
+                            feat_indices.append(pair_offset + self._pair_to_index(a, b))
+
+                valid[key] = {
+                    "key": key,
+                    "concept_ids": sorted_ids,
+                    "applied_base_ids": applied_base_ids,
+                    "rule_match": match,
+                    "feat_indices": feat_indices,
+                }
+                k_valid += 1
+
+            logger.info(f"  k={k}: {k_total} combinations, {k_valid} valid")
+
+        # Build vectorized scoring structures
+        n_valid = len(valid)
+        max_nnz = max(len(v["feat_indices"]) for v in valid.values()) if valid else 1
+
+        self._valid_compositions = list(valid.values())
+        self._feat_padded = np.zeros((n_valid, max_nnz), dtype=np.int32)
+        self._feat_mask = np.zeros((n_valid, max_nnz), dtype=np.float64)
+        self._is_evaluated = np.zeros(n_valid, dtype=bool)
+
+        # Track composition sizes for stratified size sampling
+        self._comp_sizes = np.zeros(n_valid, dtype=np.int32)
+
+        for i, v in enumerate(self._valid_compositions):
+            fi = v["feat_indices"]
+            self._feat_padded[i, :len(fi)] = fi
+            self._feat_mask[i, :len(fi)] = 1.0
+            self._comp_sizes[i] = len(v["applied_base_ids"])
+            if v["key"] in self.evaluated:
+                self._is_evaluated[i] = True
+
+        self._compositions_ready = True
+
+        logger.info(
+            f"Thompson precomputation complete: {total} enumerated, "
+            f"{n_valid} valid ({skipped_build} build failures, "
+            f"{skipped_rule} no rule match), "
+            f"{int(self._is_evaluated.sum())} already evaluated"
+        )
+
     def propose(
         self,
         concept_catalog: List["Concept"],
         engine: "CompositionEngine",
     ) -> EvalRequest:
         """
-        Propose a composition using Thompson Sampling.
+        Propose a composition using exact Thompson Sampling.
 
-        1. Sample weights from posterior
-        2. Greedily select concepts with highest sampled weights
-        3. Verify validity via preconditions
+        1. Sample weights θ ~ N(μ, Σ) from posterior
+        2. Score ALL valid compositions: score(S) = φ(S)^T θ
+        3. Pick S* = argmax over non-evaluated compositions
+        4. Build scene and return proposal
+
+        The precomputed composition set is enumerated once on first call.
+        This is exact Thompson (no greedy approximation).
         """
         if self.is_done():
             raise StopIteration("Max iterations reached")
@@ -1506,215 +1642,95 @@ class ThompsonSampling(SearchAlgorithm):
         if self.mu is None:
             self._initialize_posterior(concept_catalog)
 
+        # Precompute all valid compositions on first call
+        if not self._compositions_ready:
+            self._precompute_compositions(concept_catalog, engine)
+
+        # Check if any compositions remain
+        n_remaining = int((~self._is_evaluated).sum())
+        if n_remaining == 0:
+            raise StopIteration("All valid compositions have been evaluated")
+
+        # Sample composition size first (uniform, like RandomSearch)
+        # Only consider sizes that have unevaluated compositions remaining
+        available_mask = ~self._is_evaluated
+        available_sizes = np.unique(self._comp_sizes[available_mask])
+        if len(available_sizes) == 0:
+            raise StopIteration("No available sizes with unevaluated compositions")
+        target_size = int(np.random.choice(available_sizes))
+
+        # Mask to only compositions of the chosen size
+        size_mask = self._comp_sizes == target_size
+
         # Sample from posterior
         theta = np.random.multivariate_normal(self.mu, self.Sigma)
 
-        # Sample composition size
-        k = random.randint(self.min_size, min(self.max_size, self.n_concepts))
+        # Score all compositions (vectorized), mask out wrong sizes and evaluated
+        scores = (theta[self._feat_padded] * self._feat_mask).sum(axis=1)
+        scores[self._is_evaluated] = -np.inf
+        scores[~size_mask] = -np.inf
 
-        # Per-slot Thompson selection with MMR diversity
-        max_attempts = 50  # Increased from 20 to allow more exploration
+        # Take argmax (try top candidates if rebuild fails)
+        best_idx = int(np.argmax(scores))
 
-        # Debug counters
-        already_evaluated_count = 0
-        no_valid_concepts_count = 0
-        no_rule_match_count = 0
-        build_failed_count = 0
+        comp = self._valid_compositions[best_idx]
+        concept_ids = comp["concept_ids"]
+        applied_base_ids = comp["applied_base_ids"]
+        key = comp["key"]
+        match = comp["rule_match"]
 
-        logger.debug(
-            f"Thompson iteration {self.iteration}: evaluated_set_size={len(self.evaluated)}, "
-            f"target_k={k}, max_attempts={max_attempts}"
+        # Rebuild IR (should succeed — was validated during precomputation)
+        concepts = [self._concept_by_id[cid] for cid in concept_ids]
+        ir, _ = self._build_scene(concepts, engine)
+        if ir is None:
+            # Defensive: mark and retry with next best
+            logger.warning(f"Precomputed composition failed rebuild: {concept_ids}")
+            self._is_evaluated[best_idx] = True
+            return self.propose(concept_catalog, engine)
+
+        # Re-match rule (should match — was validated during precomputation)
+        fresh_match = self._match_rule(ir)
+        if fresh_match is None:
+            logger.warning(f"Precomputed composition lost rule match: {concept_ids}")
+            self._is_evaluated[best_idx] = True
+            return self.propose(concept_catalog, engine)
+
+        # Success — mark as evaluated
+        self.evaluated.add(key)
+        self._is_evaluated[best_idx] = True
+
+        # Create proposal
+        proposal = self._create_proposal(
+            ir=ir,
+            concepts=concepts,
+            applied_ids=applied_base_ids,
+            question=fresh_match["question"],
+            answer=fresh_match["answer"],
+            answer_option=fresh_match["answer_option"],
+            rule_name=fresh_match["rule_name"],
         )
 
-        for attempt in range(max_attempts):
-            selected_concepts, applied_ids = self._greedy_select(
-                theta, k, engine,
-                diversity_lambda=self.config.diversity_lambda,
-            )
+        # Store for posterior update
+        self._pending_proposal = {
+            "concept_ids": applied_base_ids,
+            "feature_vector": self._make_feature_vector(applied_base_ids),
+        }
 
-            if selected_concepts is None:
-                no_valid_concepts_count += 1
-                # Resample theta for diversity
-                theta = np.random.multivariate_normal(self.mu, self.Sigma)
-                continue
-
-            # Check if already evaluated
-            state_hash = frozenset(applied_ids)
-            if state_hash in self.evaluated:
-                already_evaluated_count += 1
-                # Resample theta for diversity
-                theta = np.random.multivariate_normal(self.mu, self.Sigma)
-                continue
-
-            # Match rule to get question
-            ir, _ = self._build_scene(selected_concepts, engine)
-            if ir is None:
-                build_failed_count += 1
-                continue
-
-            match = self._match_rule(ir)
-            if match is None:
-                no_rule_match_count += 1
-                continue
-
-            # Success - create proposal
-            self.evaluated.add(state_hash)
-
-            proposal = self._create_proposal(
-                ir=ir,
-                concepts=selected_concepts,
-                applied_ids=applied_ids,
-                question=match["question"],
-                answer=match["answer"],
-                answer_option=match["answer_option"],
-                rule_name=match["rule_name"],
-            )
-
-            # Store for posterior update
-            self._pending_proposal = {
-                "concept_ids": applied_ids,
-                "feature_vector": self._make_feature_vector(applied_ids),
-            }
-
-            logger.info(
-                f"Thompson iteration {self.iteration}: concepts={applied_ids}, "
-                f"rule={match['rule_name']}, attempts={attempt+1}"
-            )
-
-            return EvalRequest(
-                proposals=[proposal],
-                n_samples=self.config.n_samples,
-            )
-
-        # Log why we failed
-        logger.warning(
-            f"Thompson STOPPED at iteration {self.iteration}: "
-            f"evaluated_set={len(self.evaluated)}, "
-            f"failures in {max_attempts} attempts: "
-            f"already_evaluated={already_evaluated_count}, "
-            f"no_valid_concepts={no_valid_concepts_count}, "
-            f"build_failed={build_failed_count}, "
-            f"no_rule_match={no_rule_match_count}"
+        logger.info(
+            f"Thompson iteration {self.iteration}: size={target_size}, concepts={applied_base_ids}, "
+            f"rule={fresh_match['rule_name']}, score={scores[best_idx]:.3f}, "
+            f"remaining={n_remaining - 1}"
         )
-        raise StopIteration(f"Could not find valid composition after {max_attempts} attempts")
 
-    def _greedy_select(
-        self,
-        theta: np.ndarray,
-        k: int,
-        engine: "CompositionEngine",
-        diversity_lambda: float = 0.7,
-    ) -> Tuple[Optional[List["Concept"]], List[str]]:
-        """
-        Select k concepts using per-slot Thompson sampling with MMR diversity.
+        return EvalRequest(
+            proposals=[proposal],
+            n_samples=self.config.n_samples,
+        )
 
-        Per-slot Thompson: Resample θ for each concept selection (not just once).
-        MMR: Score = λ * θ_c - (1-λ) * jaccard_similarity(c, already_selected)
-
-        This ensures proper exploration while avoiding redundant selections.
-
-        Args:
-            theta: Initial sampled weights (used for first slot, resampled after)
-            k: Number of concepts to select
-            engine: Composition engine for validity checking
-            diversity_lambda: Balance relevance vs diversity (1.0 = pure Thompson)
-        """
-        from scenic_builder.unified_scene_system import SceneIR
-
-        selected: List["Concept"] = []
-        applied_ids: List[str] = []
-        ir = SceneIR()
-
-        if engine.initializer:
-            ir = engine.initializer.initialize_base_ir(ir)
-
-        for slot in range(k):
-            # Per-slot Thompson: resample θ for each slot (except first)
-            if slot > 0:
-                theta = np.random.multivariate_normal(self.mu, self.Sigma)
-
-            # Compute MMR scores for remaining concepts
-            remaining_with_scores = []
-            selected_indices = [self.concept_to_idx[cid] for cid in applied_ids]
-
-            for i in range(self.n_concepts):
-                cid = self.idx_to_concept[i]
-                if cid in applied_ids:
-                    continue
-
-                # Relevance = single concept weight + pairwise interactions with selected
-                relevance = theta[i]
-
-                # Add pairwise interaction terms: θ_{c,s} for each s in selected
-                if self.include_pairwise and selected_indices:
-                    for s_idx in selected_indices:
-                        # Get canonical pair order (smaller index first)
-                        i_lo, i_hi = (min(i, s_idx), max(i, s_idx))
-                        pair_idx = self.n_concepts + self._pair_to_index(i_lo, i_hi)
-                        relevance += theta[pair_idx]
-
-                # Similarity = Jaccard with already-selected concepts (from history)
-                if applied_ids:
-                    similarity = self._jaccard_cooccurrence(cid, applied_ids)
-                else:
-                    similarity = 0.0
-
-                # MMR score
-                mmr_score = diversity_lambda * relevance - (1 - diversity_lambda) * similarity
-                remaining_with_scores.append((cid, mmr_score))
-
-            if not remaining_with_scores:
-                break  # No more concepts to try
-
-            # Sort by MMR score (descending)
-            remaining_with_scores.sort(key=lambda x: x[1], reverse=True)
-
-            # Try concepts in order until one passes preconditions
-            found = False
-            for cid, score in remaining_with_scores:
-                concept = self._concept_by_id[cid]
-                result = engine.apply_concept(concept, ir, run_linter=True)
-
-                if result.success:
-                    selected.append(concept)
-                    applied_ids.append(cid)
-                    found = True
-                    break
-
-            if not found:
-                break  # No more valid concepts
-
-        if not applied_ids:
-            return None, []
-
-        return selected, applied_ids
-
-    def _jaccard_cooccurrence(self, concept_id: str, selected_ids: List[str]) -> float:
-        """
-        Compute Jaccard-based co-occurrence similarity.
-
-        How often does concept_id appear with the selected concepts in history?
-        High value = concept frequently co-occurs with selected → penalize for diversity.
-        """
-        if not self.evaluated or not selected_ids:
-            return 0.0
-
-        selected_set = set(selected_ids)
-        cooccur_count = 0
-        concept_count = 0
-
-        for past_scene in self.evaluated:
-            if concept_id in past_scene:
-                concept_count += 1
-                # Check overlap with selected concepts
-                overlap = len(selected_set & past_scene)
-                if overlap > 0:
-                    cooccur_count += 1
-
-        if concept_count == 0:
-            return 0.0  # Never seen this concept → no penalty
-
-        return cooccur_count / concept_count
+    # NOTE: _greedy_select and _jaccard_cooccurrence removed.
+    # Replaced by exact Thompson sampling via _precompute_compositions + argmax.
+    # The greedy slot-by-slot approach converged to ~120 unique compositions
+    # out of ~174K possible, causing early stopping. See thompson_math_analysis.md.
 
     def _update_internal(self, result: StepResult) -> None:
         """
@@ -1856,6 +1872,9 @@ class ThompsonSampling(SearchAlgorithm):
         self.min_size = state.get("min_size", 1)
         self.max_size = state.get("max_size", 5)
         self.include_pairwise = state.get("include_pairwise", True)
+
+        # Force re-precomputation on next propose() (compositions depend on engine)
+        self._compositions_ready = False
 
         logger.info(f"Restored ThompsonSampling: n_concepts={self.n_concepts}, evaluated={len(self.evaluated)}")
 

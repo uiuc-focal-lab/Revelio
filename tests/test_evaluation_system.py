@@ -494,6 +494,170 @@ class TestLinterWithEgo:
 
 
 # =============================================================================
+# Test Parse Error in Failure Entries
+# =============================================================================
+
+class TestFailureEntryParseError:
+    """Tests that failure entries from backends properly set parse_error=True,
+    so the evaluator correctly identifies them as infrastructure failures
+    rather than genuine VLM wrong answers."""
+
+    def _make_dummy_proposal(self):
+        from scenic_builder.data_types import SceneProposal
+        ir = SceneIR()
+        return SceneProposal(
+            scene_ir=ir,
+            concept_ids=["test_concept"],
+            concept_map={},
+            question="Test question?",
+            expected_answer="A",
+            expected_answer_option="A",
+            rule_name="test_rule",
+        )
+
+    def _aggregate(self, response):
+        from scenic_builder.evaluator import Evaluator
+        from scenic_builder.data_types import ServerConfig
+        from scenic_builder.knowledge_bank import KnowledgeBank
+        evaluator = Evaluator.__new__(Evaluator)
+        evaluator.emitter = None
+        evaluator.server_config = ServerConfig()
+        evaluator.knowledge_bank = KnowledgeBank()
+        proposal = self._make_dummy_proposal()
+        return evaluator._aggregate_results(proposal, response)
+
+    def test_scenic_crash_sets_parse_error(self):
+        """Scenic crash failure entry should be flagged as parse_error."""
+        response = {
+            "details": [{
+                "seed": None,
+                "status": "scenic_crash",
+                "error": "Scenic worker crashed",
+                "raw_response": "",
+                "kept_frame": None,
+                "parse_error": True,
+            }]
+        }
+        result = self._aggregate(response)
+        assert result.all_parse_errors == True
+        assert result.mean_failure == 0.0  # Should NOT count as failure
+
+    def test_scenic_error_sets_parse_error(self):
+        """Scenic error failure entry should be flagged as parse_error."""
+        response = {
+            "details": [{
+                "seed": 42,
+                "status": "scenic_error",
+                "error": "Scenic compilation failed",
+                "raw_response": "",
+                "kept_frame": None,
+                "parse_error": True,
+            }]
+        }
+        result = self._aggregate(response)
+        assert result.all_parse_errors == True
+        assert result.mean_failure == 0.0
+
+    def test_vlm_error_sets_parse_error(self):
+        """VLM error after retries should be flagged as parse_error."""
+        response = {
+            "details": [{
+                "seed": 42,
+                "status": "vlm_error",
+                "error": "VLM timed out",
+                "raw_response": "",
+                "kept_frame": "/tmp/frame.png",
+                "parse_error": True,
+            }]
+        }
+        result = self._aggregate(response)
+        assert result.all_parse_errors == True
+        assert result.mean_failure == 0.0
+
+    def test_no_frame_attempt_sets_parse_error(self):
+        """Failed scenic attempt (no frame) should be flagged as parse_error."""
+        response = {
+            "details": [{
+                "seed": 42,
+                "status": "no_frame",
+                "raw_response": "",
+                "kept_frame": None,
+                "parse_error": True,
+            }]
+        }
+        result = self._aggregate(response)
+        assert result.all_parse_errors == True
+        assert result.mean_failure == 0.0
+
+    def test_mixed_success_and_failure_triggers_parse_error(self):
+        """If any sample has parse_error, all_parse_errors should be True
+        (any() semantics) and mean_failure should be 0."""
+        response = {
+            "details": [
+                # 4 genuine VLM results
+                {"response_contains_expected": False, "raw_response": "B", "seed": 1},
+                {"response_contains_expected": False, "raw_response": "B", "seed": 2},
+                {"response_contains_expected": True, "raw_response": "A", "seed": 3},
+                {"response_contains_expected": True, "raw_response": "A", "seed": 4},
+                # 1 infrastructure failure
+                {"seed": 5, "status": "vlm_error", "raw_response": "",
+                 "kept_frame": None, "parse_error": True},
+            ]
+        }
+        result = self._aggregate(response)
+        # any() triggers: one parse_error -> entire proposal unusable
+        assert result.all_parse_errors == True
+        assert result.mean_failure == 0.0
+        assert result.n_samples == 5
+
+    def test_all_success_no_parse_error(self):
+        """All genuine VLM results should have parse_error=False."""
+        response = {
+            "details": [
+                {"response_contains_expected": False, "raw_response": "B", "seed": 1},
+                {"response_contains_expected": False, "raw_response": "B", "seed": 2},
+                {"response_contains_expected": True, "raw_response": "A", "seed": 3},
+            ]
+        }
+        result = self._aggregate(response)
+        assert result.all_parse_errors == False
+        assert abs(result.mean_failure - 2/3) < 0.01
+        assert result.n_samples == 3
+
+    def test_missing_parse_error_defaults_false(self):
+        """Entries without parse_error field should default to False (success entries)."""
+        response = {
+            "details": [
+                {"response_contains_expected": True, "raw_response": "A", "seed": 1},
+            ]
+        }
+        result = self._aggregate(response)
+        assert result.all_parse_errors == False
+        assert result.mean_failure == 0.0  # VLM got it right
+
+    def test_old_failure_entry_without_parse_error_is_bug(self):
+        """Demonstrates the bug: failure entries WITHOUT parse_error field
+        would be treated as genuine VLM failures. This is what we fixed."""
+        # Simulate OLD behavior (no parse_error field in failure entry)
+        response = {
+            "details": [{
+                "seed": 42,
+                "status": "scenic_crash",
+                "error": "crash",
+                "raw_response": "",
+                "kept_frame": None,
+                # NO parse_error field — old buggy behavior
+            }]
+        }
+        result = self._aggregate(response)
+        # Without parse_error field, d.get("parse_error", False) returns False
+        # so all_parse_errors = any([False]) = False
+        # and the crash gets counted as correct=False (genuine VLM failure)
+        assert result.all_parse_errors == False  # Bug: should be True
+        assert result.mean_failure == 1.0  # Bug: crash counted as 100% failure
+
+
+# =============================================================================
 # Run tests
 # =============================================================================
 
@@ -507,6 +671,7 @@ if __name__ == "__main__":
         TestConceptScoresBuilding,
         TestExperimentRunnerDryRun,
         TestLinterWithEgo,
+        TestFailureEntryParseError,
     ]
 
     failed = []

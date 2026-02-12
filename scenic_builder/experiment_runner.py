@@ -466,6 +466,8 @@ class ExperimentRunner:
         - Saves search state checkpoint after each iteration
         """
         iteration = self.search.iteration  # May be non-zero if resumed
+        consecutive_errors = 0
+        max_consecutive_errors = 50  # Safety cap to prevent infinite error loops
         while not self.search.is_done():
             iteration += 1
             try:
@@ -484,6 +486,15 @@ class ExperimentRunner:
                 best = step_result.best_proposal
                 if best:
                     logger.info(f"[{iteration}] best={best.mean_failure:.1%} concepts={best.proposal.concept_ids} ({valid_count} valid proposals)")
+
+                # Track consecutive errors for safety cap
+                if valid_count > 0:
+                    consecutive_errors = 0
+                else:
+                    consecutive_errors += 1
+                    if consecutive_errors >= max_consecutive_errors:
+                        logger.error(f"Aborting: {max_consecutive_errors} consecutive errors")
+                        break
 
                 self.search.update(step_result)
 

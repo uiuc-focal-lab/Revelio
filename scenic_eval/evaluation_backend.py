@@ -566,6 +566,7 @@ class ImageGenBackend(EvaluationBackend):
                     "error": r.get("error", ""),
                     "raw_response": r.get("response", ""),
                     "kept_frame": r.get("frame_path"),
+                    "parse_error": True,
                 })
 
         total = len(success_entries)
@@ -843,6 +844,7 @@ class ScenicBackend(EvaluationBackend):
                         "error": error_msg,
                         "raw_response": "",
                         "kept_frame": None,
+                        "parse_error": True,
                     })
                     # Clean up zombie process
                     scenic_proc.join(timeout=1)
@@ -871,6 +873,7 @@ class ScenicBackend(EvaluationBackend):
                     "status": event.get("status", "no_frame"),
                     "raw_response": "",
                     "kept_frame": None,
+                    "parse_error": True,
                 })
 
             elif etype == "error":
@@ -884,6 +887,7 @@ class ScenicBackend(EvaluationBackend):
                     "error": error_msg,
                     "raw_response": "",
                     "kept_frame": None,
+                    "parse_error": True,
                 })
                 scenic_done = True
 
@@ -920,7 +924,7 @@ class ScenicBackend(EvaluationBackend):
                 else:
                     failure_entries.append({
                         "seed": event.get("seed"), "status": "vlm_error", "error": error_msg,
-                        "raw_response": "", "kept_frame": frame_path,
+                        "raw_response": "", "kept_frame": frame_path, "parse_error": True,
                     })
                 continue
 
@@ -937,7 +941,7 @@ class ScenicBackend(EvaluationBackend):
                 else:
                     failure_entries.append({
                         "seed": event.get("seed"), "status": "vlm_error", "error": error_msg,
-                        "raw_response": "", "kept_frame": frame_path,
+                        "raw_response": "", "kept_frame": frame_path, "parse_error": True,
                     })
                 continue
 
@@ -960,7 +964,7 @@ class ScenicBackend(EvaluationBackend):
                     vlm_log.error(f"  last response: {response_text[:200]}")
                     failure_entries.append({
                         "seed": event.get("seed"), "status": "vlm_error", "error": f"Parse failed: {response_text[:100]}",
-                        "raw_response": response_text, "kept_frame": frame_path,
+                        "raw_response": response_text, "kept_frame": frame_path, "parse_error": True,
                     })
                 continue
 
