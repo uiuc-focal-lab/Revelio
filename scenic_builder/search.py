@@ -290,7 +290,7 @@ class SearchAlgorithm(ABC):
 
     def _serialize_candidate(self, result: ProposalResult) -> Dict[str, Any]:
         """Convert ProposalResult to JSON-serializable dict."""
-        return {
+        record = {
             "concept_ids": result.proposal.concept_ids,
             "rule_name": result.proposal.rule_name,
             "question": result.proposal.question,
@@ -302,7 +302,18 @@ class SearchAlgorithm(ABC):
             "server_error": result.server_error,
             "all_parse_errors": result.all_parse_errors,
             "timestamp": datetime.now().isoformat(),
+            "concept_scores": {
+                str(cid): {
+                    "pos_correct": int(cs.pos_correct),
+                    "pos_total": int(cs.pos_total),
+                    "neg_correct": int(cs.neg_correct),
+                    "neg_total": int(cs.neg_total),
+                    "accuracy": float(cs.accuracy),
+                }
+                for cid, cs in result.concept_scores.items()
+            } if result.concept_scores else {},
         }
+        return record
 
     def _get_checkpoint_state(self) -> Dict[str, Any]:
         """Get state dict for checkpointing. Override in subclasses."""

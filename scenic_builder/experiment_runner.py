@@ -155,9 +155,13 @@ class ExperimentRunner:
         # Phase 1: Search (with checkpointing)
         search_result = self._run_search()
 
-        # Mark algorithm as complete
+        # Mark algorithm as complete and save knowledge bank
         if self.checkpoint_dir:
             self.search.mark_complete(self.checkpoint_dir)
+            import pickle
+            kb_path = Path(self.checkpoint_dir) / f"{self.algorithm_name}_knowledge_bank.pkl"
+            with open(kb_path, "wb") as f:
+                pickle.dump(self.knowledge_bank, f)
 
         # Compute Phase 1 statistics (leave-one-out for each scene)
         comprehensive = self._compute_phase1_comprehensive_stats(search_result)
