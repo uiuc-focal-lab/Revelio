@@ -1433,10 +1433,14 @@ class ThompsonSampling(SearchAlgorithm):
         self.prior_mean = prior_mean
         self.prior_variance = prior_variance
         self.noise_variance = noise_variance
-        # Use config.max_depth for consistency with other algorithms
+        # Cap at 3: beam finds all top hits at size 2-3, and 4,525 compositions
+        # (vs 174K at size 5) gives Thompson enough coverage at budget=200
         self.min_size = 1
-        self.max_size = config.max_depth
+        self.max_size = min(config.max_depth, 3)
         self.include_pairwise = include_pairwise
+
+        # Exploit mode: use posterior mean instead of sampling (for frozen policy eval)
+        self.exploit_mode = False
 
         # Track evaluated compositions
         self.evaluated: Set[frozenset] = set()
@@ -1673,8 +1677,11 @@ class ThompsonSampling(SearchAlgorithm):
         # Mask to only compositions of the chosen size
         size_mask = self._comp_sizes == target_size
 
-        # Sample from posterior
-        theta = np.random.multivariate_normal(self.mu, self.Sigma)
+        # Sample from posterior (or use mean in exploit mode)
+        if self.exploit_mode:
+            theta = self.mu
+        else:
+            theta = np.random.multivariate_normal(self.mu, self.Sigma)
 
         # Score all compositions (vectorized), mask out wrong sizes and evaluated
         scores = (theta[self._feat_padded] * self._feat_mask).sum(axis=1)
@@ -1888,6 +1895,24 @@ class ThompsonSampling(SearchAlgorithm):
         self._compositions_ready = False
 
         logger.info(f"Restored ThompsonSampling: n_concepts={self.n_concepts}, evaluated={len(self.evaluated)}")
+
+    def set_exploit_mode(self, enabled: bool = True) -> None:
+        """Switch to exploit mode for frozen policy evaluation.
+
+        When enabled:
+        - propose() uses posterior mean (theta=mu) instead of sampling
+        - Resets the evaluated mask so Thompson can re-propose its best predictions
+        - Also resets the budget counter so propose() doesn't raise StopIteration
+        """
+        self.exploit_mode = enabled
+        if enabled and self._compositions_ready:
+            self._is_evaluated[:] = False
+            self.evaluated.clear()
+            self.scenes_evaluated = 0
+            self.iteration = 0
+            logger.info("Thompson exploit mode ON: using posterior mean, evaluated mask reset")
+        elif not enabled:
+            logger.info("Thompson exploit mode OFF: resuming posterior sampling")
 
 
 # =============================================================================

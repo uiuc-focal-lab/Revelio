@@ -317,6 +317,7 @@ def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False, check
         "algorithm": algorithm,
         "comprehensive": comprehensive,
         "top_k": top_k,
+        "runner": runner,
     }
 
 
@@ -511,12 +512,148 @@ def run_cross_algorithm_comparison(algo_results: Dict[str, Dict]) -> Dict[str, A
     return comparison
 
 
+def run_thompson_frozen_eval(
+    algo_results: Dict[str, Dict],
+    concepts,
+    background_rate: float,
+    background_failures: int,
+    background_samples: int,
+    evaluator: Optional[Evaluator],
+    dry_run: bool = False,
+    checkpoint_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Evaluate Thompson's frozen policy: use posterior mean (no sampling)
+    to generate top-K proposals and evaluate them.
+    """
+    print(f"\n{'='*60}")
+    print("THOMPSON FROZEN POLICY EVALUATION")
+    print(f"{'='*60}")
+
+    thompson_data = algo_results.get("thompson", {})
+    runner = thompson_data.get("runner")
+    if runner is None or runner.search is None:
+        print("  SKIP: Thompson runner not available")
+        return {}
+
+    thompson_search = runner.search
+    engine = runner.composition_engine
+    if engine is None:
+        print("  SKIP: Composition engine not available")
+        return {}
+
+    thompson_search.set_exploit_mode(True)
+
+    if not thompson_search._compositions_ready:
+        thompson_search._concept_catalog = concepts
+        thompson_search._concept_by_id = {c.id: c for c in concepts}
+        thompson_search._precompute_compositions(concepts, engine)
+
+    frozen_checkpoint = {}
+    if checkpoint_dir:
+        frozen_ckpt_path = checkpoint_dir / "thompson_frozen_checkpoint.json"
+        if frozen_ckpt_path.exists():
+            with open(frozen_ckpt_path, "r") as f:
+                frozen_checkpoint = json.load(f)
+
+    n_proposals = SEARCH_CONFIG.top_k
+    already_done = len(frozen_checkpoint.get("scenes", []))
+    frozen_scenes = frozen_checkpoint.get("scenes", [])
+
+    for i in range(already_done, n_proposals):
+        try:
+            eval_request = thompson_search.propose(concepts, engine)
+        except StopIteration:
+            print(f"  Ran out of compositions at {i}/{n_proposals}")
+            break
+
+        proposal = eval_request.proposals[0]
+        concept_ids = proposal.concept_ids
+
+        if dry_run:
+            import random
+            failures = int(random.random() * SEARCH_CONFIG.phase2_samples)
+            samples = SEARCH_CONFIG.phase2_samples
+        else:
+            if evaluator is None:
+                break
+            try:
+                eval_request_phase2 = EvalRequest(proposals=[proposal], n_samples=SEARCH_CONFIG.phase2_samples)
+                step_result = evaluator.evaluate(eval_request_phase2)
+                if step_result.proposal_results and not step_result.proposal_results[0].server_error:
+                    pr = step_result.proposal_results[0]
+                    failures = int(pr.mean_failure * pr.n_samples)
+                    samples = pr.n_samples
+                else:
+                    print(f"  [{i+1}] SKIP: evaluation error")
+                    continue
+            except Exception as e:
+                logger.warning(f"Frozen eval error: {e}")
+                continue
+
+        rate = failures / samples if samples > 0 else 0
+
+        binom_result = binomtest(failures, samples, background_rate, alternative='greater')
+        binomial_p = float(binom_result.pvalue)
+
+        _, fisher_p = fisher_exact(
+            [[failures, samples - failures],
+             [background_failures, background_samples - background_failures]],
+            alternative='greater'
+        )
+        fisher_p = float(fisher_p)
+
+        is_verified = bool(binomial_p < SIGNIFICANCE_LEVEL)
+
+        scene = {
+            "concept_ids": concept_ids,
+            "rule_name": proposal.rule_name,
+            "failures": int(failures),
+            "samples": int(samples),
+            "rate": float(rate),
+            "binomial_p": binomial_p,
+            "fisher_p": fisher_p,
+            "is_verified": is_verified,
+        }
+        frozen_scenes.append(scene)
+
+        status = "VERIFIED" if is_verified else "not sig."
+        print(f"  [{i+1}] {concept_ids}")
+        print(f"      Rate: {rate:.0%}, p={binomial_p:.4f} -> {status}")
+
+        if checkpoint_dir:
+            frozen_checkpoint["scenes"] = frozen_scenes
+            frozen_ckpt_path = checkpoint_dir / "thompson_frozen_checkpoint.json"
+            with open(frozen_ckpt_path, "w") as f:
+                json.dump(frozen_checkpoint, f, indent=2)
+
+    thompson_search.set_exploit_mode(False)
+
+    num_verified = sum(1 for s in frozen_scenes if s["is_verified"])
+    rates = [s["rate"] for s in frozen_scenes]
+    verified_rates = [s["rate"] for s in frozen_scenes if s["is_verified"]]
+
+    print(f"\n  Frozen policy: {num_verified}/{len(frozen_scenes)} verified")
+    if rates:
+        print(f"  Mean rate: {np.mean(rates):.1%}, Best: {max(rates):.0%}")
+
+    return {
+        "scenes": frozen_scenes,
+        "num_verified": num_verified,
+        "rates": rates,
+        "verified_rates": verified_rates,
+        "mean_rate": float(np.mean(rates)) if rates else 0.0,
+        "best_rate": float(max(rates)) if rates else 0.0,
+    }
+
+
 def save_results(
     algo_results: Dict[str, Dict],
     comparison: Dict[str, Any],
     background_rate: float,
     timestamp: str,
     output_path: Path,
+    frozen_policy: Optional[Dict] = None,
 ):
     """Save comprehensive results to JSON."""
     output = {
@@ -538,15 +675,11 @@ def save_results(
     }
 
     for algo, data in algo_results.items():
-        # Include ExperimentRunner's comprehensive stats
         comprehensive = data.get("comprehensive", {})
 
         output["algorithms"][algo] = {
-            # Phase 1 stats from ExperimentRunner (with leave-one-out)
             "phase1_comprehensive": comprehensive.get("phase1", {}),
             "background": comprehensive.get("background", {}),
-
-            # Phase 2 stats (vs random baseline)
             "num_verified": data.get("num_verified", 0),
             "verified_rates": data.get("verified_rates", []),
             "top_k_rates": data.get("top_k_rates", []),
@@ -555,6 +688,9 @@ def save_results(
                 for s in data.get("phase2_scenes", [])
             ],
         }
+
+    if frozen_policy:
+        output["thompson_frozen_policy"] = frozen_policy
 
     # Convert all numpy types to Python native types for JSON serialization
     output = to_python_types(output)
@@ -691,6 +827,21 @@ def main():
     phase2_time = time.time() - phase2_start
 
     # =========================================================================
+    # Thompson frozen policy evaluation
+    # =========================================================================
+
+    frozen_policy = run_thompson_frozen_eval(
+        algo_results,
+        concepts,
+        background_rate,
+        background_failures,
+        background_samples,
+        evaluator,
+        dry_run=args.dry_run,
+        checkpoint_dir=checkpoint_dir,
+    )
+
+    # =========================================================================
     # Cross-algorithm comparison (Mann-Whitney U)
     # =========================================================================
 
@@ -702,7 +853,7 @@ def main():
     # =========================================================================
 
     output_path = RESULTS_DIR / f"experiment_{timestamp}.json"
-    save_results(algo_results, comparison, background_rate, timestamp, output_path)
+    save_results(algo_results, comparison, background_rate, timestamp, output_path, frozen_policy=frozen_policy)
 
     # =========================================================================
     # Save timing log
@@ -749,6 +900,12 @@ def main():
         if rates:
             rates_str = [f"{r:.0%}" for r in rates]
             print(f"  Verified rates: {rates_str}")
+        print()
+
+    if frozen_policy and frozen_policy.get("rates"):
+        print(f"THOMPSON FROZEN POLICY:")
+        print(f"  Verified: {frozen_policy['num_verified']}/{len(frozen_policy['rates'])}")
+        print(f"  Mean rate: {frozen_policy['mean_rate']:.1%}, Best: {frozen_policy['best_rate']:.0%}")
         print()
 
 

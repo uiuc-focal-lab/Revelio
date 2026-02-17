@@ -181,6 +181,9 @@ class ExperimentRunner:
 
     def _load_completed_result(self) -> ExperimentResult:
         """Load results from a completed checkpoint."""
+        # Load search state (needed for Thompson frozen policy eval)
+        self.search.load_checkpoint(self.checkpoint_dir)
+
         # Load candidates from JSONL
         candidates_data = self.search.load_candidates_jsonl(self.checkpoint_dir)
 
