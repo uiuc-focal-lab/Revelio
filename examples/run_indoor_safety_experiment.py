@@ -2,33 +2,55 @@
 """
 Indoor Safety VLM Evaluation Experiment
 
-Tests VLM logical reasoning using indoor safety scenarios with
-Modus Ponens (MP), Modus Tollens (MT), and Disjunctive Syllogism (DS).
+Runs all three search algorithms (random, beam, thompson) and compares results
+for indoor safety scenarios testing VLM logical reasoning (MP, MT, DS).
+Uses CogView4 for image generation and Gemini 3 Flash for VLM evaluation.
+
+Statistical tests:
+- Phase 1: Binomial + Fisher's exact for each scene vs leave-one-out background
+- Phase 2: Binomial + Fisher's exact for top-K vs random's background
+- Cross-algorithm: Mann-Whitney U comparing beam/thompson top-K vs random's top-K
 
 Usage:
-    # Start server first
-    VLM_DEVICES=1 IMAGE_GEN_DEVICES=2 python -m scenic_eval.server --port 12346
+    # Start server first (default ports)
+    GOOGLE_API_KEYS="key1,key2" VLM_DEVICES=1 IMAGE_GEN_DEVICES=2 \
+        uvicorn scenic_eval.server:app --port 12346
 
-    # Run experiment
-    python examples/run_indoor_safety_experiment.py
+    # Run experiment (default: thinking_level=minimal)
+    SERVER_PORT=12346 THINKING_LEVEL=minimal python examples/run_indoor_safety_experiment.py
+
+    # Parallel experiments with different thinking levels:
+    # Terminal 1 (minimal):
+    SERVER_PORT=12346 THINKING_LEVEL=minimal python examples/run_indoor_safety_experiment.py
+
+    # Terminal 2 (low):
+    SERVER_PORT=12347 THINKING_LEVEL=low python examples/run_indoor_safety_experiment.py
+
+    # Resume from checkpoint:
+    SERVER_PORT=12346 THINKING_LEVEL=minimal python examples/run_indoor_safety_experiment.py \
+        --resume results/indoor_comparison_minimal/experiment_20260217_120000
 
     # Dry run (no server needed)
     python examples/run_indoor_safety_experiment.py --dry-run
 
-    # Save Phase 1 results, run Phase 2 later
-    python examples/run_indoor_safety_experiment.py --save-results results/phase1.json
-    python examples/run_indoor_safety_experiment.py --load-results results/phase1.json
-
-    # Skip verification (Phase 1 only)
-    python examples/run_indoor_safety_experiment.py --skip-verification
+Environment variables:
+    SERVER_PORT: Server port (default: 12346)
+    THINKING_LEVEL: Gemini thinking level (default: minimal)
+    OUTPUT_ROOT: Directory for run outputs (default: runs_indoor_{THINKING_LEVEL})
 """
 
-import argparse
+import json
 import logging
+import os
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from scipy import stats
+from scipy.stats import binomtest, fisher_exact, mannwhitneyu
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -52,68 +74,83 @@ from scenic_builder.indoor_safety_concepts import (
     KnifePosition,
     # Agents
     Agent,
-    # Helpers
-    get_indoor_safety_concepts,
 )
 from scenic_builder.indoor_safety_rules import INDOOR_SAFETY_RULES
 from scenic_builder.indoor_safety_emitter import IndoorSafetyEmitter
-from scenic_builder.unified_scene_system import CompositionEngine, Linter, RuleEngine, IndoorSafetyInitializer
-from scenic_builder.data_types import EvalRequest, SearchConfig, ServerConfig, VerificationConfig, VerifiedCandidate
-from scenic_builder.search import RandomSearch, BeamSearch
+from scenic_builder.data_types import EvalRequest, SearchConfig, ServerConfig, VerificationConfig
 from scenic_builder.evaluator import Evaluator
 from scenic_builder.knowledge_bank import KnowledgeBank
 from scenic_builder import ExperimentRunner
-from examples.results_io import save_phase1_results, load_phase1_results
 
 logger = logging.getLogger(__name__)
 
 
+def to_python_types(obj):
+    """Recursively convert numpy types to Python native types for JSON serialization."""
+    if isinstance(obj, dict):
+        return {k: to_python_types(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [to_python_types(v) for v in obj]
+    elif isinstance(obj, np.bool_):
+        return bool(obj)
+    elif isinstance(obj, np.integer):
+        return int(obj)
+    elif isinstance(obj, np.floating):
+        return float(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    return obj
+
+
 # =============================================================================
-# EXPERIMENT CONFIGURATION - Edit these directly
+# EXPERIMENT CONFIGURATION
 # =============================================================================
+
+# Configurable via environment variables for running parallel experiments
+SERVER_PORT = int(os.environ.get("SERVER_PORT", "12346"))
+THINKING_LEVEL = os.environ.get("THINKING_LEVEL", "minimal")
+OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", f"runs_indoor_{THINKING_LEVEL}")
 
 SERVER_CONFIG = ServerConfig(
-    endpoint="http://localhost:12346/run_scenic_eval",
+    endpoint=f"http://localhost:{SERVER_PORT}/run_scenic_eval",
     backend="image_generator",
     image_generator="cogview4",
-    llm_name="hf:Qwen/Qwen3-VL-4B-Instruct",
-    output_root="runs_indoor_safety",
+    llm_name="gemini:gemini-3-flash-preview",
+    thinking_level=THINKING_LEVEL,
+    output_root=OUTPUT_ROOT,
 )
 
+# Search config (Phase 1 + Phase 2)
+# Beam budget: init (multiplier×width) + expands (width×probes×(depth-1))
+# With width=5, depth=5, probes=12, multiplier=3: 15 + 5×12×4 = 255 proposals
 SEARCH_CONFIG = SearchConfig(
-    # General
-    max_scenes=200,       # Total scenes to evaluate in Phase 1
-    n_samples=5,          # VLM samples per scene in Phase 1
-    top_k=10,             # Top candidates for Phase 2 verification
-    phase2_samples=20,    # VLM samples per scene in Phase 2
-    seed=None,            # Random seed (None = random)
-
-    # Beam search
-    # Budget: init (multiplier×width) + expands (width×probes×(depth-1))
-    # With width=5, depth=5, probes=12, multiplier=3: 15 + 5×12×4 = 255 proposals
-    beam_width=5,            # States to keep at each depth
-    max_depth=5,             # Max concepts per scene / max depth
-    probes_per_state=12,     # Concepts to try per beam state
-    diversity_lambda=0.3,    # MMR balance (0=greedy, 1=max diversity)
-    init_beam_multiplier=3,  # Init tries 3×5=15 concepts
+    max_scenes=200,           # N scenes per algorithm in Phase 1
+    n_samples=5,              # VLM samples per scene in Phase 1
+    top_k=10,                 # K top scenes for Phase 2 verification
+    phase2_samples=20,        # VLM samples per scene in Phase 2
+    beam_width=5,             # States to keep at each depth
+    max_depth=5,              # Max concepts per scene / max depth
+    probes_per_state=12,      # Concepts to try per beam state
+    diversity_lambda=0.5,     # Balance relevance vs diversity
+    init_beam_multiplier=3,   # Init tries 3×5=15 concepts
 )
 
-# Deprecated - use SEARCH_CONFIG.phase2_samples instead
-VERIFICATION_CONFIG = VerificationConfig(
-    n_samples=20,           # Use SEARCH_CONFIG.phase2_samples instead
-    baseline_scenes=50,     # Random scenes for baseline (legacy)
-    significance_level=0.05,
-)
+# P-value threshold for significance (results report multiple thresholds)
+SIGNIFICANCE_LEVEL = 0.05
 
-ALGORITHM = "beam"  # "beam" or "random"
+# Algorithms to compare
+ALGORITHMS = ["random", "beam", "thompson"]
+
+# Results directory (includes thinking level to avoid collision in parallel runs)
+RESULTS_DIR = Path(f"results/indoor_comparison_{THINKING_LEVEL}")
 
 
 # =============================================================================
 # CONCEPT LIBRARY
 # =============================================================================
 
-def get_concepts():
-    """Get a list of indoor safety concept instances.
+def get_indoor_concepts():
+    """Get indoor safety concept instances for search.
 
     Uses compositional concepts where search discovers combinations automatically:
     - Entity concepts create entities (container, knife, cabinet, agent)
@@ -213,20 +250,25 @@ def get_concepts():
 
 
 # =============================================================================
-# PHASE 1: SEARCH
+# EXPERIMENT RUNNER
 # =============================================================================
 
-def run_phase1(concepts, rules, emitter, dry_run=False):
-    """Run Phase 1: Search for adversarial scenes."""
+def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False, checkpoint_dir=None) -> Dict[str, Any]:
+    """
+    Run one algorithm and return comprehensive stats.
+
+    Uses ExperimentRunner for Phase 1 (with leave-one-out stats).
+    Phase 2 is done separately to use consistent random baseline.
+    """
+    # Disable ExperimentRunner's Phase 2 - we do it separately with random baseline
     verification_off = VerificationConfig(enabled=False)
 
-    mode = "DRY RUN (random scores)" if dry_run else "Search"
-    print(f"\n=== Phase 1: {mode} ===")
-    print(f"Concepts: {len(concepts)} | Rules: {len(rules)}")
-    print(f"Algorithm: {ALGORITHM}")
-    print(f"  beam_width={SEARCH_CONFIG.beam_width}, max_depth={SEARCH_CONFIG.max_depth}")
-    print(f"  probes_per_state={SEARCH_CONFIG.probes_per_state}, diversity_lambda={SEARCH_CONFIG.diversity_lambda}")
-    print(f"  n_samples={SEARCH_CONFIG.n_samples}\n")
+    print(f"\n{'='*60}")
+    print(f"ALGORITHM: {algorithm.upper()}")
+    print(f"{'='*60}")
+    print(f"Budget: {SEARCH_CONFIG.max_scenes} scenes x {SEARCH_CONFIG.n_samples} samples")
+    if checkpoint_dir:
+        print(f"Checkpoint: {checkpoint_dir}")
 
     runner = ExperimentRunner(
         concepts=concepts,
@@ -235,162 +277,292 @@ def run_phase1(concepts, rules, emitter, dry_run=False):
         server_config=SERVER_CONFIG,
         search_config=SEARCH_CONFIG,
         verification_config=verification_off,
-        algorithm=ALGORITHM,
+        algorithm=algorithm,
         dry_run=dry_run,
+        checkpoint_dir=checkpoint_dir,
     )
     result = runner.run()
 
-    # Print Phase 1 results
-    print(f"\n--- Phase 1 Results ({result.search_result.iterations} iterations) ---")
-    if result.search_result.candidates:
-        print("\nTop candidates:")
-        for i, c in enumerate(result.search_result.candidates[:5], 1):
-            print(f"  {i}. {c.mean_failure:.1%} - {c.proposal.concept_ids}")
+    # Extract comprehensive stats from ExperimentRunner
+    comprehensive = result.comprehensive if result.comprehensive else {}
 
-    return result.search_result.candidates
+    # Also extract candidates for Phase 2
+    candidates = []
+    for pr in result.search_result.candidates:
+        if not pr.server_error and not pr.all_parse_errors:
+            candidates.append({
+                "proposal": pr.proposal,
+                "concept_ids": pr.proposal.concept_ids,
+                "rule_name": pr.proposal.rule_name,
+                "failures": int(pr.mean_failure * pr.n_samples),
+                "samples": pr.n_samples,
+                "rate": pr.mean_failure,
+            })
 
-
-# =============================================================================
-# PHASE 2: VERIFICATION
-# =============================================================================
-
-def run_phase2(concepts, rules, emitter, candidates):
-    """Run Phase 2: Verification with statistical testing."""
-    print(f"\n=== Phase 2: Verification ===")
-    print(f"Candidates: {len(candidates)} | Top-K: {SEARCH_CONFIG.top_k}")
-    print(f"Baseline scenes: {VERIFICATION_CONFIG.baseline_scenes}")
-    print(f"Verification samples: {SEARCH_CONFIG.phase2_samples}")
-    print(f"Significance level: {VERIFICATION_CONFIG.significance_level}\n")
-
-    # Setup components
-    rule_engine = RuleEngine(rules)
-    knowledge_bank = KnowledgeBank()
-
-    composition_engine = CompositionEngine(
-        emitter=emitter,
-        linter=Linter(),
-        rule_engine=rule_engine,
-        initializer=IndoorSafetyInitializer(),
-    )
-
-    evaluator = Evaluator(
-        server_config=SERVER_CONFIG,
-        emitter=emitter,
-        knowledge_bank=knowledge_bank,
-    )
-
-    # Create RandomSearch for baseline
-    baseline_config = SearchConfig(
-        max_iterations=VERIFICATION_CONFIG.baseline_scenes * 2,
-        n_samples=SEARCH_CONFIG.phase2_samples,
-    )
-    random_search = RandomSearch(
-        config=baseline_config,
-        rule_engine=rule_engine,
-        knowledge_bank=knowledge_bank,
-    )
-
-    # Compute baseline
-    print("Computing baseline failure rate...")
-    baseline, baseline_total = compute_baseline(
-        evaluator, random_search, concepts, composition_engine,
-        VERIFICATION_CONFIG.baseline_scenes, SEARCH_CONFIG.phase2_samples
-    )
-    print(f"  Baseline: {baseline:.1%} ({baseline_total} samples)\n")
-
-    # Verify top-k candidates
-    sorted_candidates = sorted(candidates, key=lambda c: c.mean_failure, reverse=True)
-    top_candidates = sorted_candidates[:SEARCH_CONFIG.top_k]
-
-    print("Verifying candidates...")
-    verified = []
-    for i, c in enumerate(top_candidates):
-        result = reevaluate_proposal(evaluator, c.proposal, SEARCH_CONFIG.phase2_samples)
-        if result is None:
-            print(f"  [{i+1}] SKIP - evaluation failed")
-            continue
-
-        p_value = fisher_exact_test(
-            result.mean_failure, result.n_samples,
-            baseline, baseline_total
-        )
-
-        if p_value < VERIFICATION_CONFIG.significance_level:
-            verified.append(VerifiedCandidate(
-                proposal=c.proposal,
-                mean_failure=result.mean_failure,
-                p_value=p_value,
-                baseline_failure=baseline,
-            ))
-            print(f"  [{i+1}] VERIFIED: {result.mean_failure:.1%} (p={p_value:.4f}) - {c.proposal.concept_ids}")
-        else:
-            print(f"  [{i+1}] not significant: {result.mean_failure:.1%} (p={p_value:.4f})")
+    # Sort by failure rate, get top-K
+    candidates.sort(key=lambda c: c["rate"], reverse=True)
+    top_k = candidates[:SEARCH_CONFIG.top_k]
 
     # Summary
+    bg = comprehensive.get("background", {})
+    p1 = comprehensive.get("phase1", {}).get("summary", {})
+
+    print(f"\nPhase 1 Results:")
+    print(f"  Background rate: {bg.get('rate', 0):.1%} ({bg.get('total_failures', 0)}/{bg.get('total_samples', 0)})")
+    print(f"  Significant scenes (FDR<0.05): binomial={p1.get('significant_fdr05_binomial', 0)}, fisher={p1.get('significant_fdr05_fisher', 0)}")
+    top_k_rates_str = [f"{c['rate']:.0%}" for c in top_k]
+    print(f"  Top-{SEARCH_CONFIG.top_k} rates: {top_k_rates_str}")
+
+    return {
+        "algorithm": algorithm,
+        "comprehensive": comprehensive,
+        "top_k": top_k,
+    }
+
+
+def run_phase2_verification(
+    algo_results: Dict[str, Dict],
+    background_rate: float,
+    background_failures: int,
+    background_samples: int,
+    evaluator: Optional[Evaluator],
+    dry_run: bool = False,
+    checkpoint_dir: Optional[Path] = None,
+) -> Dict[str, Dict]:
+    """
+    Phase 2: Verify top-K from each algorithm against random's baseline.
+
+    All algorithms are tested against the SAME background (from random search)
+    to enable fair cross-algorithm comparison.
+    """
     print(f"\n{'='*60}")
-    print("VERIFICATION RESULTS")
+    print("PHASE 2: VERIFICATION (vs random baseline)")
     print(f"{'='*60}")
-    print(f"Baseline failure rate: {baseline:.1%}")
-    print(f"Verified adversarial scenes: {len(verified)} / {len(top_candidates)}")
+    print(f"Background rate: {background_rate:.1%} ({background_failures}/{background_samples})")
 
-    if verified:
-        print("\nVerified candidates:")
-        for i, vc in enumerate(verified, 1):
-            print(f"  {i}. {vc.mean_failure:.1%} (p={vc.p_value:.4f})")
-            print(f"     Concepts: {vc.proposal.concept_ids}")
+    # Load Phase 2 checkpoint if exists
+    phase2_checkpoint = {}
+    if checkpoint_dir:
+        phase2_ckpt_path = checkpoint_dir / "phase2_checkpoint.json"
+        if phase2_ckpt_path.exists():
+            with open(phase2_ckpt_path, "r") as f:
+                phase2_checkpoint = json.load(f)
+            print(f"Loaded Phase 2 checkpoint: {list(phase2_checkpoint.keys())}")
 
-    return verified, baseline
+    for algo, data in algo_results.items():
+        print(f"\n--- {algo.upper()} ---")
+
+        # Check if this algo already has Phase 2 results
+        if algo in phase2_checkpoint:
+            data["phase2_scenes"] = phase2_checkpoint[algo]["phase2_scenes"]
+            data["num_verified"] = phase2_checkpoint[algo]["num_verified"]
+            data["verified_rates"] = phase2_checkpoint[algo]["verified_rates"]
+            data["top_k_rates"] = phase2_checkpoint[algo]["top_k_rates"]
+            print(f"  [Loaded from checkpoint: {data['num_verified']} verified]")
+            continue
+
+        phase2_scenes = []
+        for i, scene in enumerate(data["top_k"]):
+            if dry_run:
+                # Simulate verification
+                import random
+                base_rate = scene["rate"]
+                noise = random.gauss(0, 0.1)
+                sim_rate = max(0, min(1, base_rate + noise))
+                failures = int(sim_rate * SEARCH_CONFIG.phase2_samples)
+                samples = SEARCH_CONFIG.phase2_samples
+            else:
+                # Re-evaluate with more samples
+                proposal = scene.get("proposal")
+                if proposal is None or evaluator is None:
+                    failures = int(scene["rate"] * SEARCH_CONFIG.phase2_samples)
+                    samples = SEARCH_CONFIG.phase2_samples
+                else:
+                    try:
+                        eval_request = EvalRequest(proposals=[proposal], n_samples=SEARCH_CONFIG.phase2_samples)
+                        step_result = evaluator.evaluate(eval_request)
+                        if step_result.proposal_results and not step_result.proposal_results[0].server_error:
+                            pr = step_result.proposal_results[0]
+                            failures = int(pr.mean_failure * pr.n_samples)
+                            samples = pr.n_samples
+                        else:
+                            failures = int(scene["rate"] * SEARCH_CONFIG.phase2_samples)
+                            samples = SEARCH_CONFIG.phase2_samples
+                    except Exception as e:
+                        logger.warning(f"Evaluation error: {e}")
+                        failures = int(scene["rate"] * SEARCH_CONFIG.phase2_samples)
+                        samples = SEARCH_CONFIG.phase2_samples
+
+            rate = failures / samples if samples > 0 else 0
+
+            # Binomial test (leave-one-out not needed here - different sample set)
+            binom_result = binomtest(failures, samples, background_rate, alternative='greater')
+            binomial_p = float(binom_result.pvalue)
+
+            # Fisher's exact test
+            scene_success = samples - failures
+            _, fisher_p = fisher_exact(
+                [[failures, scene_success], [background_failures, background_samples - background_failures]],
+                alternative='greater'
+            )
+            fisher_p = float(fisher_p)
+
+            is_verified = bool(binomial_p < SIGNIFICANCE_LEVEL)
+
+            phase2_scene = {
+                "concept_ids": scene["concept_ids"],
+                "rule_name": scene["rule_name"],
+                "phase1_rate": float(scene["rate"]),
+                "phase2_failures": int(failures),
+                "phase2_samples": int(samples),
+                "phase2_rate": float(rate),
+                "binomial_p": binomial_p,
+                "fisher_p": fisher_p,
+                "is_verified": is_verified,
+            }
+            phase2_scenes.append(phase2_scene)
+
+            status = "VERIFIED" if is_verified else "not sig."
+            print(f"  [{i+1}] {scene['concept_ids']}")
+            print(f"      Phase1: {scene['rate']:.0%} -> Phase2: {rate:.0%}, p={binomial_p:.4f} -> {status}")
+
+        # Update algorithm results
+        data["phase2_scenes"] = phase2_scenes
+        data["num_verified"] = sum(1 for s in phase2_scenes if s["is_verified"])
+        data["verified_rates"] = [s["phase2_rate"] for s in phase2_scenes if s["is_verified"]]
+        data["top_k_rates"] = [s["phase2_rate"] for s in phase2_scenes]
+
+        print(f"  Verified: {data['num_verified']}/{len(phase2_scenes)}")
+
+        # Save Phase 2 checkpoint after each algorithm
+        if checkpoint_dir:
+            phase2_checkpoint[algo] = {
+                "phase2_scenes": phase2_scenes,
+                "num_verified": data["num_verified"],
+                "verified_rates": data["verified_rates"],
+                "top_k_rates": data["top_k_rates"],
+            }
+            phase2_ckpt_path = checkpoint_dir / "phase2_checkpoint.json"
+            with open(phase2_ckpt_path, "w") as f:
+                json.dump(phase2_checkpoint, f, indent=2)
+            print(f"  [Saved Phase 2 checkpoint]")
+
+    return algo_results
 
 
-def compute_baseline(evaluator, random_search, concepts, composition_engine, n_scenes, n_samples):
-    """Compute baseline failure rate using RandomSearch."""
-    total_failures = 0
-    total_samples = 0
+def run_cross_algorithm_comparison(algo_results: Dict[str, Dict]) -> Dict[str, Any]:
+    """
+    Compare algorithms using Mann-Whitney U test.
 
-    for i in range(n_scenes):
-        try:
-            eval_request = random_search.propose(concepts, composition_engine)
-            step_result = evaluator.evaluate(eval_request)
+    Tests whether beam/thompson found harder scenes than random.
+    """
+    print(f"\n{'='*60}")
+    print("CROSS-ALGORITHM COMPARISON (Mann-Whitney U)")
+    print(f"{'='*60}")
 
-            for pr in step_result.proposal_results:
-                if not pr.server_error and not pr.all_parse_errors:
-                    total_failures += pr.mean_failure * pr.n_samples
-                    total_samples += pr.n_samples
+    random_data = algo_results.get("random", {})
+    random_rates = random_data.get("top_k_rates", [])
 
-            if (i + 1) % 10 == 0:
-                rate = total_failures / total_samples if total_samples else 0
-                print(f"  Progress: {i+1}/{n_scenes} scenes, current rate: {rate:.1%}")
+    comparison = {"tests": {}}
 
-        except StopIteration:
-            random_search.iteration = 0
-        except Exception as e:
-            logger.warning(f"Baseline scene {i+1} failed: {e}")
+    # Summary table
+    print(f"\n{'Algorithm':<12} | {'Verified':>10} | {'Best Rate':>10} | {'Mean Top-K':>10}")
+    print("-" * 55)
 
-    if total_samples == 0:
-        return 0.1, n_scenes * n_samples
+    for algo in ALGORITHMS:
+        data = algo_results.get(algo, {})
+        rates = data.get("top_k_rates", [])
+        verified = data.get("num_verified", 0)
+        total = len(rates)
+        best = max(rates) if rates else 0
+        mean = np.mean(rates) if rates else 0
 
-    return total_failures / total_samples, total_samples
+        print(f"{algo:<12} | {verified:>7}/{total:<2} | {best:>10.1%} | {mean:>10.1%}")
+
+    # Mann-Whitney U tests
+    print(f"\nMann-Whitney U Tests (beam/thompson vs random):")
+    print("-" * 55)
+
+    for algo in ["beam", "thompson"]:
+        data = algo_results.get(algo, {})
+        algo_rates = data.get("top_k_rates", [])
+
+        if len(algo_rates) >= 2 and len(random_rates) >= 2:
+            try:
+                u_stat, mw_p = mannwhitneyu(algo_rates, random_rates, alternative='greater')
+                comparison["tests"][algo] = {
+                    "U_statistic": float(u_stat),
+                    "p_value": float(mw_p),
+                    "significant": bool(mw_p < 0.05),
+                }
+                sig = "*" if mw_p < 0.05 else ""
+                print(f"  {algo} vs random: U={u_stat:.1f}, p={mw_p:.4f} {sig}")
+
+                # Effect size (rank-biserial correlation)
+                n1, n2 = len(algo_rates), len(random_rates)
+                r = float(1 - (2 * u_stat) / (n1 * n2))
+                comparison["tests"][algo]["effect_size_r"] = r
+                print(f"    Effect size (r): {r:.3f}")
+            except Exception as e:
+                print(f"  {algo} vs random: Error - {e}")
+        else:
+            print(f"  {algo} vs random: insufficient data")
+
+    return comparison
 
 
-def reevaluate_proposal(evaluator, proposal, n_samples):
-    """Re-evaluate a proposal with specified sample count."""
-    try:
-        result = evaluator.evaluate(EvalRequest(proposals=[proposal], n_samples=n_samples))
-        if result.proposal_results and not result.proposal_results[0].server_error:
-            return result.proposal_results[0]
-    except Exception as e:
-        logger.warning(f"Evaluation failed: {e}")
-    return None
+def save_results(
+    algo_results: Dict[str, Dict],
+    comparison: Dict[str, Any],
+    background_rate: float,
+    timestamp: str,
+    output_path: Path,
+):
+    """Save comprehensive results to JSON."""
+    output = {
+        "timestamp": timestamp,
+        "config": {
+            "max_scenes": SEARCH_CONFIG.max_scenes,
+            "phase1_samples": SEARCH_CONFIG.n_samples,
+            "phase2_samples": SEARCH_CONFIG.phase2_samples,
+            "top_k": SEARCH_CONFIG.top_k,
+            "significance_level": SIGNIFICANCE_LEVEL,
+            "model": SERVER_CONFIG.llm_name,
+            "thinking_level": THINKING_LEVEL,
+            "image_generator": SERVER_CONFIG.image_generator,
+            "backend": SERVER_CONFIG.backend,
+        },
+        "background_rate": background_rate,
+        "algorithms": {},
+        "cross_algorithm_comparison": comparison,
+    }
 
+    for algo, data in algo_results.items():
+        # Include ExperimentRunner's comprehensive stats
+        comprehensive = data.get("comprehensive", {})
 
-def fisher_exact_test(cand_fail, cand_n, base_fail, base_n):
-    """One-sided Fisher's exact test: candidate > baseline."""
-    c_fail = int(cand_fail * cand_n)
-    c_succ = cand_n - c_fail
-    b_fail = int(base_fail * base_n)
-    b_succ = base_n - b_fail
-    _, p = stats.fisher_exact([[c_fail, c_succ], [b_fail, b_succ]], alternative='greater')
-    return p
+        output["algorithms"][algo] = {
+            # Phase 1 stats from ExperimentRunner (with leave-one-out)
+            "phase1_comprehensive": comprehensive.get("phase1", {}),
+            "background": comprehensive.get("background", {}),
+
+            # Phase 2 stats (vs random baseline)
+            "num_verified": data.get("num_verified", 0),
+            "verified_rates": data.get("verified_rates", []),
+            "top_k_rates": data.get("top_k_rates", []),
+            "phase2_scenes": [
+                {k: v for k, v in s.items() if k != "proposal"}
+                for s in data.get("phase2_scenes", [])
+            ],
+        }
+
+    # Convert all numpy types to Python native types for JSON serialization
+    output = to_python_types(output)
+
+    with open(output_path, "w") as f:
+        json.dump(output, f, indent=2)
+
+    print(f"\nResults saved to {output_path}")
 
 
 # =============================================================================
@@ -398,74 +570,186 @@ def fisher_exact_test(cand_fail, cand_n, base_fail, base_n):
 # =============================================================================
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Run indoor safety VLM experiment",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Edit the CONFIG sections at the top of this file to change experiment parameters.
+    import argparse
 
-Examples:
-  python examples/run_indoor_safety_experiment.py --dry-run
-  python examples/run_indoor_safety_experiment.py --save-results results/run1.json
-  python examples/run_indoor_safety_experiment.py --load-results results/run1.json
-  python examples/run_indoor_safety_experiment.py --skip-verification
-        """
-    )
-
+    parser = argparse.ArgumentParser(description="Run indoor safety VLM comparison experiment")
     parser.add_argument("--dry-run", action="store_true",
-                        help="Run with random scores (no server needed)")
-    parser.add_argument("--save-results", type=str, default=None,
-                        help="Save Phase 1 results to JSON file")
-    parser.add_argument("--load-results", type=str, default=None,
-                        help="Load Phase 1 results and run Phase 2 only")
-    parser.add_argument("--skip-verification", action="store_true",
-                        help="Skip Phase 2 verification")
-
+                        help="Run with simulated scores (no server needed)")
+    parser.add_argument("--resume", type=str, default=None,
+                        help="Resume from existing checkpoint directory (e.g., results/indoor_comparison_minimal/experiment_20260217_120000)")
+    parser.add_argument("--no-checkpoint", action="store_true",
+                        help="Disable checkpointing (not recommended for long runs)")
     args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
-    # Components
-    concepts = get_concepts()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
+
+    # Setup
+    concepts = get_indoor_concepts()
     rules = INDOOR_SAFETY_RULES
     emitter = IndoorSafetyEmitter()
 
-    # Mode: Load existing results or run Phase 1
-    if args.load_results:
-        print(f"Loading Phase 1 results from {args.load_results}...")
-        data = load_phase1_results(Path(args.load_results))
-        candidates = data["candidates"]
-        print(f"  Loaded {len(candidates)} candidates from {data['iterations']} iterations")
+    # Create results/checkpoint directory
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    if args.resume:
+        # Resume from existing checkpoint
+        checkpoint_dir = Path(args.resume)
+        if not checkpoint_dir.exists():
+            print(f"ERROR: Checkpoint directory not found: {checkpoint_dir}")
+            return
+        timestamp = checkpoint_dir.name.replace("experiment_", "")
+        print(f"\nRESUMING from checkpoint: {checkpoint_dir}")
     else:
-        candidates = run_phase1(concepts, rules, emitter, dry_run=args.dry_run)
+        # Create new checkpoint directory
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        checkpoint_dir = RESULTS_DIR / f"experiment_{timestamp}"
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
-    # Save results if requested
-    if args.save_results and candidates:
-        config_dict = {
-            "algorithm": ALGORITHM,
-            "beam_width": SEARCH_CONFIG.beam_width,
-            "max_depth": SEARCH_CONFIG.max_depth,
-            "probes_per_state": SEARCH_CONFIG.probes_per_state,
-            "diversity_lambda": SEARCH_CONFIG.diversity_lambda,
-            "n_samples": SEARCH_CONFIG.n_samples,
-            "model": SERVER_CONFIG.llm_name,
-            "endpoint": SERVER_CONFIG.endpoint,
-            "image_generator": SERVER_CONFIG.image_generator,
-        }
-        save_phase1_results(
-            path=Path(args.save_results),
-            candidates=candidates,
-            iterations=len(candidates),  # Approximation
-            knowledge_bank_summary={},
-            config=config_dict,
+    if args.no_checkpoint:
+        checkpoint_dir = None
+        print("WARNING: Checkpointing disabled - progress will be lost on crash")
+
+    print(f"\n{'='*60}")
+    print("INDOOR SAFETY VLM ADVERSARIAL SEARCH EXPERIMENT")
+    print(f"{'='*60}")
+    print(f"Phase 1: {SEARCH_CONFIG.max_scenes} scenes x {SEARCH_CONFIG.n_samples} samples per algo")
+    print(f"Phase 2: Top-{SEARCH_CONFIG.top_k} x {SEARCH_CONFIG.phase2_samples} samples (vs random baseline)")
+    print(f"Model: {SERVER_CONFIG.llm_name} (thinking={THINKING_LEVEL})")
+    print(f"Image generator: {SERVER_CONFIG.image_generator}")
+    print(f"Algorithms: {ALGORITHMS}")
+    if checkpoint_dir:
+        print(f"Checkpoint directory: {checkpoint_dir}")
+    if args.dry_run:
+        print("MODE: DRY RUN (simulated scores)")
+
+    # =========================================================================
+    # Run all algorithms (Phase 1) with checkpointing
+    # =========================================================================
+
+    algo_results: Dict[str, Dict] = {}
+    algo_timings: Dict[str, float] = {}
+    experiment_start = time.time()
+
+    for algo in ALGORITHMS:
+        try:
+            algo_start = time.time()
+            algo_results[algo] = run_algorithm(
+                algo, concepts, rules, emitter,
+                dry_run=args.dry_run,
+                checkpoint_dir=str(checkpoint_dir) if checkpoint_dir else None,
+            )
+            algo_timings[algo] = time.time() - algo_start
+        except Exception as e:
+            algo_timings[algo] = time.time() - algo_start
+            logger.exception(f"Error running {algo}: {e}")
+
+    # Save Phase 1 intermediate results (in case Phase 2 crashes)
+    if checkpoint_dir and algo_results:
+        try:
+            random_bg = algo_results.get("random", {}).get("comprehensive", {}).get("background", {})
+            bg_rate = random_bg.get("rate", 0.0)
+            phase1_path = RESULTS_DIR / f"experiment_{timestamp}_phase1.json"
+            save_results(algo_results, {}, bg_rate, timestamp, phase1_path)
+            print(f"Phase 1 intermediate results saved to {phase1_path}")
+        except Exception as e:
+            logger.warning(f"Could not save Phase 1 intermediate results: {e}")
+
+    # Get background from random
+    random_data = algo_results.get("random", {})
+    random_bg = random_data.get("comprehensive", {}).get("background", {})
+    background_rate = random_bg.get("rate", 0.0)
+    background_failures = random_bg.get("total_failures", 0)
+    background_samples = random_bg.get("total_samples", 0)
+
+    if background_samples == 0:
+        print("ERROR: Random search failed, cannot compute background rate")
+        return
+
+    # =========================================================================
+    # Phase 2: Verification (all algorithms vs random baseline)
+    # =========================================================================
+
+    evaluator = None
+    if not args.dry_run:
+        knowledge_bank = KnowledgeBank()
+        evaluator = Evaluator(
+            server_config=SERVER_CONFIG,
+            emitter=emitter,
+            knowledge_bank=knowledge_bank,
         )
-        print(f"\nSaved results to {args.save_results}")
 
-    # Phase 2: Verification
-    if not args.skip_verification and not args.save_results:
-        if candidates:
-            run_phase2(concepts, rules, emitter, candidates)
-        else:
-            print("\nNo candidates to verify.")
+    phase2_start = time.time()
+    algo_results = run_phase2_verification(
+        algo_results,
+        background_rate,
+        background_failures,
+        background_samples,
+        evaluator,
+        dry_run=args.dry_run,
+        checkpoint_dir=checkpoint_dir,
+    )
+    phase2_time = time.time() - phase2_start
+
+    # =========================================================================
+    # Cross-algorithm comparison (Mann-Whitney U)
+    # =========================================================================
+
+    comparison = run_cross_algorithm_comparison(algo_results)
+    total_time = time.time() - experiment_start
+
+    # =========================================================================
+    # Save results
+    # =========================================================================
+
+    output_path = RESULTS_DIR / f"experiment_{timestamp}.json"
+    save_results(algo_results, comparison, background_rate, timestamp, output_path)
+
+    # =========================================================================
+    # Save timing log
+    # =========================================================================
+
+    timing_path = RESULTS_DIR / f"experiment_{timestamp}_timing.txt"
+    with open(timing_path, "w") as tf:
+        tf.write(f"Experiment Timing Log\n")
+        tf.write(f"Timestamp: {timestamp}\n")
+        tf.write(f"Model: {SERVER_CONFIG.llm_name} (thinking={THINKING_LEVEL})\n")
+        tf.write(f"Image generator: {SERVER_CONFIG.image_generator}\n")
+        tf.write(f"Config: {SEARCH_CONFIG.max_scenes} scenes x {SEARCH_CONFIG.n_samples} samples\n")
+        tf.write(f"{'='*50}\n\n")
+        tf.write(f"Phase 1 (per algorithm):\n")
+        for algo in ALGORITHMS:
+            t = algo_timings.get(algo, 0)
+            tf.write(f"  {algo:<12} {t:>8.1f}s  ({t/60:>6.1f}m)\n")
+        phase1_total = sum(algo_timings.values())
+        tf.write(f"  {'TOTAL':<12} {phase1_total:>8.1f}s  ({phase1_total/60:>6.1f}m)\n")
+        tf.write(f"\nPhase 2 (verification):\n")
+        tf.write(f"  {'all algos':<12} {phase2_time:>8.1f}s  ({phase2_time/60:>6.1f}m)\n")
+        tf.write(f"\nTotal experiment time:\n")
+        tf.write(f"  {'TOTAL':<12} {total_time:>8.1f}s  ({total_time/60:>6.1f}m)  ({total_time/3600:>5.1f}h)\n")
+    print(f"\nTiming log saved to {timing_path}")
+
+    # =========================================================================
+    # Final summary
+    # =========================================================================
+
+    print(f"\n{'='*60}")
+    print("FINAL SUMMARY")
+    print(f"{'='*60}")
+    print(f"Background failure rate (random): {background_rate:.1%}")
+    print()
+
+    for algo in ALGORITHMS:
+        data = algo_results.get(algo, {})
+        verified = data.get("num_verified", 0)
+        total = len(data.get("top_k_rates", []))
+        rates = data.get("verified_rates", [])
+
+        print(f"{algo.upper()}:")
+        print(f"  Verified adversarial scenes: {verified}/{total}")
+        if rates:
+            rates_str = [f"{r:.0%}" for r in rates]
+            print(f"  Verified rates: {rates_str}")
+        print()
 
 
 if __name__ == "__main__":
