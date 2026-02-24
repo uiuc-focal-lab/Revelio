@@ -124,12 +124,13 @@ def to_python_types(obj):
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "12345"))
 CARLA_PORT = int(os.environ.get("CARLA_PORT", "2000"))
 THINKING_LEVEL = os.environ.get("THINKING_LEVEL", "minimal")
+VLM_MODEL = os.environ.get("VLM_MODEL", "gemini:gemini-3-flash-preview")
 OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", f"runs_{THINKING_LEVEL}")
 
 SERVER_CONFIG = ServerConfig(
     endpoint=f"http://localhost:{SERVER_PORT}/run_scenic_eval",
     backend="carla",
-    llm_name="gemini:gemini-3-flash-preview",
+    llm_name=VLM_MODEL,
     thinking_level=THINKING_LEVEL,
     carla_rpc_port=CARLA_PORT,
     output_root=OUTPUT_ROOT,
@@ -154,10 +155,14 @@ SEARCH_CONFIG = SearchConfig(
 SIGNIFICANCE_LEVEL = 0.05
 
 # Algorithms to compare
-ALGORITHMS = ["random", "beam", "thompson"]
+ALGORITHMS = ["random", "beam"]
 
-# Results directory (includes thinking level to avoid collision in parallel runs)
-RESULTS_DIR = Path(f"results/driving_comparison_{THINKING_LEVEL}")
+# Results directory (includes thinking level and model to avoid collision)
+_model_tag = VLM_MODEL.split(":")[-1].split(".")[-1].replace("/", "_")  # e.g. "gemini-3-flash-preview" or "qwen3-vl-235b-a22b"
+if _model_tag == "gemini-3-flash-preview":
+    RESULTS_DIR = Path(f"results/driving_comparison_{THINKING_LEVEL}")  # backwards compatible
+else:
+    RESULTS_DIR = Path(f"results/driving_comparison_{_model_tag}_{THINKING_LEVEL}")
 
 
 # =============================================================================
@@ -822,19 +827,21 @@ def main():
     phase2_time = time.time() - phase2_start
 
     # =========================================================================
-    # Thompson frozen policy evaluation
+    # Thompson frozen policy evaluation (only if thompson was run)
     # =========================================================================
 
-    frozen_policy = run_thompson_frozen_eval(
-        algo_results,
-        concepts,
-        background_rate,
-        background_failures,
-        background_samples,
-        evaluator,
-        dry_run=args.dry_run,
-        checkpoint_dir=checkpoint_dir,
-    )
+    frozen_policy = None
+    if "thompson" in algo_results:
+        frozen_policy = run_thompson_frozen_eval(
+            algo_results,
+            concepts,
+            background_rate,
+            background_failures,
+            background_samples,
+            evaluator,
+            dry_run=args.dry_run,
+            checkpoint_dir=checkpoint_dir,
+        )
 
     # =========================================================================
     # Cross-algorithm comparison (Mann-Whitney U)

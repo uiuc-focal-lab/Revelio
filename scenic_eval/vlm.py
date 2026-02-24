@@ -361,8 +361,8 @@ class APIVLMManager:
         provider, model_name = name.split(":", 1)
         provider = provider.lower()
 
-        if provider not in ("gemini", "claude"):
-            raise ValueError(f"Unknown API provider: {provider}. Supported: gemini, claude")
+        if provider not in ("gemini", "claude", "bedrock"):
+            raise ValueError(f"Unknown API provider: {provider}. Supported: gemini, claude, bedrock")
 
         # Use default model if none specified
         if not model_name:
@@ -376,6 +376,8 @@ class APIVLMManager:
             self._ensure_gemini()
         elif provider == "claude":
             self._ensure_anthropic()
+        elif provider == "bedrock":
+            self._ensure_bedrock()
 
         logger.info(f"Configured API model: {provider}:{self.model_id}")
 
@@ -412,6 +414,8 @@ class APIVLMManager:
             return self._infer_gemini(prompt, image_path, max_new_tokens, temperature, thinking_level)
         elif self.provider == "claude":
             return self._infer_claude(prompt, image_path, max_new_tokens, temperature)
+        elif self.provider == "bedrock":
+            return self._infer_bedrock(prompt, image_path, max_new_tokens, temperature)
         else:
             raise ValueError(f"Unknown provider: {self.provider}")
 
@@ -474,6 +478,61 @@ class APIVLMManager:
         )
 
         return message.content[0].text.strip()
+
+    def _ensure_bedrock(self):
+        """Ensure Bedrock bearer token is available."""
+        if not hasattr(self, "_bedrock_token") or self._bedrock_token is None:
+            token = os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
+            if not token:
+                raise EnvironmentError("AWS_BEARER_TOKEN_BEDROCK environment variable required for Bedrock")
+            self._bedrock_token = token
+            self._bedrock_region = os.environ.get("AWS_BEDROCK_REGION", "us-east-1")
+            self._bedrock_endpoint = f"https://bedrock-runtime.{self._bedrock_region}.amazonaws.com"
+
+    def _infer_bedrock(self, prompt: str, image_path: str, max_new_tokens: int, temperature: float) -> str:
+        """Inference using AWS Bedrock Converse REST API with bearer token."""
+        import requests as http_requests
+
+        self._ensure_bedrock()
+
+        # Read and encode image
+        with open(image_path, "rb") as f:
+            image_b64 = base64.standard_b64encode(f.read()).decode("utf-8")
+
+        ext = image_path.lower().split(".")[-1]
+        fmt = "jpeg" if ext == "jpg" else ext
+
+        url = f"{self._bedrock_endpoint}/model/{self.model_id}/converse"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self._bedrock_token}",
+        }
+        payload = {
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"text": prompt},
+                    {"image": {"format": fmt, "source": {"bytes": image_b64}}},
+                ],
+            }],
+            "inferenceConfig": {"maxTokens": max_new_tokens, "temperature": temperature},
+        }
+
+        # Retry with exponential backoff (match Gemini pattern)
+        for attempt in range(3):
+            try:
+                resp = http_requests.post(url, json=payload, headers=headers, timeout=120)
+                resp.raise_for_status()
+                data = resp.json()
+                return data["output"]["message"]["content"][0]["text"].strip()
+            except Exception as e:
+                if attempt < 2:
+                    wait = 2 ** attempt
+                    logger.warning(f"Bedrock attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
+                    import time
+                    time.sleep(wait)
+                else:
+                    raise RuntimeError(f"Bedrock API failed after 3 attempts: {e}") from e
 
 
 def _get_quantization_config(quantization: str, device: str):
@@ -899,7 +958,7 @@ class VLMManager:
 def is_api_model(name: str) -> bool:
     """Check if model name refers to an API-based model."""
     prefix = name.split(":")[0].lower() if ":" in name else ""
-    return prefix in ("gemini", "claude")
+    return prefix in ("gemini", "claude", "bedrock")
 
 
 def is_hf_model(name: str) -> bool:
