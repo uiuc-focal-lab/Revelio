@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
 from fastapi import HTTPException
 
-from scenic_eval.utils import evaluate_response, timestamp_str
+from scenic_eval.utils import evaluate_response, extract_question_and_options, timestamp_str
 from scenic_eval.vlm_pool import VLMWorkerPool
 from scenic_eval.image_gen_pool import ImageGenWorkerPool
 
@@ -129,7 +129,7 @@ def build_combined_prompt(
         lines.append("")
 
     lines.append("QUESTION:")
-    lines.append(question)
+    lines.append(extract_question_and_options(question))
     lines.append("")
     lines.append("Respond in this exact format:")
     if all_statements:

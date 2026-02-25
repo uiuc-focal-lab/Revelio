@@ -20,9 +20,9 @@ try:
 except ImportError:
     HAS_GEMINI = False
 
+# Lazy import for CogView4 - only import when actually needed to avoid diffusers loading all pipelines
 try:
     import torch
-    from diffusers import CogView4Pipeline
     HAS_COGVIEW4 = True
 except ImportError:
     HAS_COGVIEW4 = False
@@ -44,9 +44,19 @@ class GeminiGenerator(ImageGenerator):
             raise ImportError("google-genai package required. Install with: pip install google-genai")
         self.model_id = model_id
         self.image_size = image_size
-        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        # Get API key from parameter, GEMINI_API_KEY, or GOOGLE_API_KEYS (comma-separated)
+        if api_key:
+            self.api_key = api_key
+        elif os.environ.get("GEMINI_API_KEY"):
+            self.api_key = os.environ.get("GEMINI_API_KEY")
+        elif os.environ.get("GOOGLE_API_KEYS"):
+            # Parse comma-separated keys and use the first one
+            keys_str = os.environ.get("GOOGLE_API_KEYS", "")
+            self.api_key = keys_str.split(",")[0].strip() if keys_str else None
+        else:
+            self.api_key = None
         if not self.api_key:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY environment variable or api_key parameter required")
+            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEYS environment variable or api_key parameter required")
         self.client = genai.Client(api_key=self.api_key)
     
     def generate(self, prompt: str, output_path: Path, **kwargs) -> Path:
@@ -168,6 +178,8 @@ class CogView4Generator(ImageGenerator):
     def _load_pipeline(self):
         """Load the CogView4 pipeline."""
         if self._pipe is None:
+            # Lazy import to avoid loading diffusers pipelines when not using CogView4
+            from diffusers import CogView4Pipeline
             logger.info(f"Loading CogView4 model: {self.model_id}")
             self._pipe = CogView4Pipeline.from_pretrained(
                 self.model_id,
@@ -290,9 +302,17 @@ class ImageGeneratorManager:
             name = "cogview4"
 
         elif generator_type == "gemini":
+            # Parse API key - handle GOOGLE_API_KEYS (comma-separated)
+            api_key = kwargs.get("api_key")
+            if not api_key:
+                if os.environ.get("GEMINI_API_KEY"):
+                    api_key = os.environ.get("GEMINI_API_KEY")
+                elif os.environ.get("GOOGLE_API_KEYS"):
+                    keys_str = os.environ.get("GOOGLE_API_KEYS", "")
+                    api_key = keys_str.split(",")[0].strip() if keys_str else None
             generator = GeminiGenerator(
                 model_id=kwargs.get("model_id", "gemini-3-pro-image-preview"),
-                api_key=kwargs.get("api_key") or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"),
+                api_key=api_key,
                 image_size=kwargs.get("image_size", "1K"),
             )
             name = f"gemini-{kwargs.get('model_id', '3-pro-image-preview')}"
@@ -320,4 +340,3 @@ class ImageGeneratorManager:
             self.load("placeholder")
         
         return self.current_generator.generate(prompt, output_path, **kwargs)
-

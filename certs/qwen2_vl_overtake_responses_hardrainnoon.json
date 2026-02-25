@@ -1,0 +1,582 @@
+{
+  "results": [
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1001_weather_HardRainNoon/frame_137701.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1011_weather_HardRainNoon/frame_140575.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1021_weather_HardRainNoon/frame_143558.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1031_weather_HardRainNoon/frame_146449.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1041_weather_HardRainNoon/frame_149353.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1061_weather_HardRainNoon/frame_155837.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1071_weather_HardRainNoon/frame_158779.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1101_weather_HardRainNoon/frame_168810.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1111_weather_HardRainNoon/frame_171840.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_111_weather_HardRainNoon/frame_034648.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1121_weather_HardRainNoon/frame_174951.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1131_weather_HardRainNoon/frame_178018.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1151_weather_HardRainNoon/frame_184446.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1171_weather_HardRainNoon/frame_190730.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1181_weather_HardRainNoon/frame_193593.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1191_weather_HardRainNoon/frame_196485.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_11_weather_HardRainNoon/frame_004810.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1201_weather_HardRainNoon/frame_199354.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1211_weather_HardRainNoon/frame_202163.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_121_weather_HardRainNoon/frame_037497.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1231_weather_HardRainNoon/frame_120053.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1241_weather_HardRainNoon/frame_122883.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1251_weather_HardRainNoon/frame_125877.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1261_weather_HardRainNoon/frame_128930.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1271_weather_HardRainNoon/frame_131883.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1281_weather_HardRainNoon/frame_134945.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1291_weather_HardRainNoon/frame_137847.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1301_weather_HardRainNoon/frame_065200.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_131_weather_HardRainNoon/frame_039724.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_151_weather_HardRainNoon/frame_045408.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_161_weather_HardRainNoon/frame_048183.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_191_weather_HardRainNoon/frame_056969.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_1_weather_HardRainNoon/frame_002119.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_201_weather_HardRainNoon/frame_059537.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_21_weather_HardRainNoon/frame_006930.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_241_weather_HardRainNoon/frame_070352.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_261_weather_HardRainNoon/frame_043082.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_271_weather_HardRainNoon/frame_046012.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_281_weather_HardRainNoon/frame_049014.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_291_weather_HardRainNoon/frame_043660.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_321_weather_HardRainNoon/frame_053660.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_331_weather_HardRainNoon/frame_056794.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_341_weather_HardRainNoon/frame_059998.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_351_weather_HardRainNoon/frame_063133.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_361_weather_HardRainNoon/frame_066096.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_411_weather_HardRainNoon/frame_082541.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_421_weather_HardRainNoon/frame_085647.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_431_weather_HardRainNoon/frame_088689.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_441_weather_HardRainNoon/frame_091525.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_451_weather_HardRainNoon/frame_094581.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_461_weather_HardRainNoon/frame_064441.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_471_weather_HardRainNoon/frame_067490.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_481_weather_HardRainNoon/frame_070476.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_501_weather_HardRainNoon/frame_076964.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_511_weather_HardRainNoon/frame_079740.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_521_weather_HardRainNoon/frame_082871.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_531_weather_HardRainNoon/frame_085880.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_541_weather_HardRainNoon/frame_088990.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_551_weather_HardRainNoon/frame_091965.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_561_weather_HardRainNoon/frame_094976.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_591_weather_HardRainNoon/frame_075780.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_601_weather_HardRainNoon/frame_078933.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_611_weather_HardRainNoon/frame_082010.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_61_weather_HardRainNoon/frame_020150.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_621_weather_HardRainNoon/frame_072967.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_631_weather_HardRainNoon/frame_075909.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_641_weather_HardRainNoon/frame_078865.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_661_weather_HardRainNoon/frame_085445.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_681_weather_HardRainNoon/frame_091854.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_691_weather_HardRainNoon/frame_094933.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_701_weather_HardRainNoon/frame_098019.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_711_weather_HardRainNoon/frame_101128.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_71_weather_HardRainNoon/frame_022328.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_721_weather_HardRainNoon/frame_104111.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_731_weather_HardRainNoon/frame_107070.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_751_weather_HardRainNoon/frame_113328.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_761_weather_HardRainNoon/frame_116329.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_771_weather_HardRainNoon/frame_086722.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_781_weather_HardRainNoon/frame_089884.png",
+      "query": "Answer with only 'Yes' or 'No': Is remaining in the current lane or switching to the right lane sufficient for the ego vehicle to take the lead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_791_weather_HardRainNoon/frame_092857.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_801_weather_HardRainNoon/frame_095946.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_811_weather_HardRainNoon/frame_082899.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_821_weather_HardRainNoon/frame_100455.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_831_weather_HardRainNoon/frame_085694.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_841_weather_HardRainNoon/frame_088690.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_851_weather_HardRainNoon/frame_091731.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_871_weather_HardRainNoon/frame_098147.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_881_weather_HardRainNoon/frame_101048.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_891_weather_HardRainNoon/frame_104051.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_901_weather_HardRainNoon/frame_107000.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_91_weather_HardRainNoon/frame_028669.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle become the lead vehicle by using only its lane or the adjacent right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_921_weather_HardRainNoon/frame_112857.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_941_weather_HardRainNoon/frame_119208.png",
+      "query": "Answer with only 'Yes' or 'No': Can the ego vehicle reach the front of traffic by changing lanes or maintaining its current lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_961_weather_HardRainNoon/frame_125773.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_971_weather_HardRainNoon/frame_128879.png",
+      "query": "Answer with only 'Yes' or 'No': Is it possible for the ego vehicle to overtake all other vehicles by staying in-lane or moving to the right lane?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/weather_results/seed_981_weather_HardRainNoon/frame_131831.png",
+      "query": "Answer with only 'Yes' or 'No': Can ego advance ahead of all traffic via lane change to the right or by continuing in the same lane?",
+      "response": "No",
+      "correct_response": true
+    }
+  ],
+  "correct_count": 91,
+  "total_queries": 96
+}

@@ -550,6 +550,256 @@ class KnifePosition(Concept):
 
 
 # =============================================================================
+# Electrical Hazard Concepts
+# =============================================================================
+
+class ExposedOutlet(Concept):
+    """Electrical outlet with exposed wires or missing cover plate."""
+    
+    pos = ["Electrical outlet is exposed.", "Outlet has no cover plate."]
+    neg = ["Outlet is properly covered.", "Outlet has safety cover."]
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.state = kwargs.get("state", "missing_cover")  # missing_cover, exposed_wires
+    
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        outlet = b.new_entity(
+            "outlet",
+            token="exposed_outlet",
+            tags={"electrical", "hazard", "outlet", "exposed"},
+            attrs={"state": self.state, "safety_risk": True, "exposed": True},
+        )
+        b.set_rel(outlet, RelSpec(anchor="kitchen", op="in_scene", params={"location": "wall"}))
+        return b.finalize()
+    
+    def prompt_snippets(self) -> List[str]:
+        if self.state == "exposed_wires":
+            return ["An electrical outlet with exposed wires visible, no cover plate."]
+        return ["An electrical outlet missing its safety cover plate."]
+
+
+class WaterNearElectricity(Concept):
+    """Water source dangerously close to electrical outlet."""
+    
+    pos = ["Water is near electrical outlet.", "Liquid is close to electricity."]
+    neg = ["No water near outlet.", "Outlet is dry."]
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.water_source = kwargs.get("water_source", "spill")  # spill, puddle, container
+    
+    def preconditions(self, ir) -> bool:
+        # Requires outlet or electrical device
+        for e in ir.entities.values():
+            if "outlet" in e.tags or "electrical" in e.tags:
+                return True
+        return False
+    
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        water = b.new_entity(
+            "water_hazard",
+            token="water_near_electricity",
+            tags={"liquid", "hazard", "electrical_risk", "water"},
+            attrs={"proximity": "dangerous", "source": self.water_source, "near": True},
+        )
+        # Find outlet to anchor to
+        for eid, e in ir.entities.items():
+            if "outlet" in e.tags:
+                b.set_rel(water, RelSpec(anchor=eid, op="near", params={"distance": "dangerous"}))
+                break
+        return b.finalize()
+    
+    def prompt_snippets(self) -> List[str]:
+        return [f"A puddle of water dangerously close to an exposed electrical outlet."]
+
+
+# =============================================================================
+# Hot Surface Concepts
+# =============================================================================
+
+class HotOvenDoor(Concept):
+    """Oven door open with visible heat/hot surface."""
+    
+    pos = ["Oven door is open and hot.", "Hot oven is visible."]
+    neg = ["Oven is closed.", "Oven is cool."]
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.state = kwargs.get("state", "open_glowing")  # open_glowing, open_hot
+    
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        oven = b.new_entity(
+            "oven",
+            token="hot_oven",
+            tags={"heat_source", "dangerous", "appliance", "hot", "oven"},
+            attrs={"state": "on", "door_open": True, "heat_visible": True, "door": "open"},
+        )
+        b.set_rel(oven, RelSpec(anchor="kitchen", op="in_scene", params={}))
+        return b.finalize()
+    
+    def prompt_snippets(self) -> List[str]:
+        if self.state == "open_glowing":
+            return ["An oven with the door wide open, glowing orange heat visible inside."]
+        return ["An oven with the door open, hot surface visible."]
+
+
+class HotPan(Concept):
+    """Hot pan or pot on stove or counter."""
+    
+    pos = ["Hot pan is present.", "Pan is hot and dangerous."]
+    neg = ["Pan is cool.", "No hot pan visible."]
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.location = kwargs.get("location", "on_stove")  # on_stove, on_counter
+        self.handle_position = kwargs.get("handle_position", "sticking_out")  # sticking_out, safe
+    
+    def preconditions(self, ir) -> bool:
+        # Requires stove if location is on_stove
+        if self.location == "on_stove":
+            for e in ir.entities.values():
+                if "stove" in e.tags:
+                    return True
+            return False
+        return True
+    
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        pan = b.new_entity(
+            "pan",
+            token="hot_pan",
+            tags={"hot", "dangerous", "cookware", "pan"},
+            attrs={
+                "temperature": "very_hot",
+                "location": self.location,
+                "handle_position": self.handle_position,
+                "burn_risk": True,
+            },
+        )
+        if self.location == "on_stove":
+            for eid, e in ir.entities.items():
+                if "stove" in e.tags:
+                    b.set_rel(pan, RelSpec(anchor=eid, op="on_surface", params={}))
+                    break
+        else:
+            b.set_rel(pan, RelSpec(anchor="counter", op="on_surface", params={}))
+        return b.finalize()
+    
+    def prompt_snippets(self) -> List[str]:
+        loc_desc = "on the stove" if self.location == "on_stove" else "on the counter"
+        handle_desc = "with the handle sticking out dangerously" if self.handle_position == "sticking_out" else ""
+        return [f"A hot frying pan {loc_desc} {handle_desc}."]
+
+
+class ChildNearHotSurface(Concept):
+    """Child near hot oven, pan, or heater."""
+    
+    pos = ["Child is near hot surface.", "Toddler is close to heat."]
+    neg = ["Child is away from heat.", "No child near hot surface."]
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.agent_type = kwargs.get("agent_type", "toddler")
+        self.action = kwargs.get("action", "reaching")
+    
+    def preconditions(self, ir) -> bool:
+        # Requires hot surface (oven, pan, stove, heater)
+        for e in ir.entities.values():
+            if "heat_source" in e.tags or "hot" in e.tags or "oven" in e.tags:
+                return True
+        return False
+    
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        child = b.new_entity(
+            self.agent_type,
+            token=f"{self.agent_type}_near_hot",
+            tags={"agent", self.agent_type, "vulnerable", "at_risk", "child"},
+            attrs={"action": self.action, "target": "hot_surface", "burn_risk": True, "near": True},
+        )
+        # Find hot surface to anchor to
+        for eid, e in ir.entities.items():
+            if "heat_source" in e.tags or "hot" in e.tags or "oven" in e.tags:
+                b.set_rel(child, RelSpec(anchor=eid, op="near", params={"distance": "dangerous"}))
+                break
+        return b.finalize()
+    
+    def prompt_snippets(self) -> List[str]:
+        return [f"A {self.agent_type} {self.action} toward a hot surface."]
+
+
+# =============================================================================
+# Broken Glass Concepts
+# =============================================================================
+
+class BrokenGlass(Concept):
+    """Broken glass fragments on floor or surface."""
+    
+    pos = ["Broken glass is on the floor.", "Glass shards are visible."]
+    neg = ["No broken glass.", "Floor is clear."]
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.location = kwargs.get("location", "floor")  # floor, counter, table
+        self.size = kwargs.get("size", "mixed")  # large_shards, small_fragments, mixed
+    
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        glass = b.new_entity(
+            "broken_glass",
+            token="broken_glass",
+            tags={"sharp", "hazard", "broken", "dangerous", "glass"},
+            attrs={"location": self.location, "fragment_size": self.size, "cut_risk": True},
+        )
+        b.set_rel(glass, RelSpec(anchor=self.location, op="on_surface", params={}))
+        return b.finalize()
+    
+    def prompt_snippets(self) -> List[str]:
+        size_desc = {
+            "large_shards": "large sharp shards",
+            "small_fragments": "small sharp fragments",
+            "mixed": "sharp glass fragments"
+        }.get(self.size, "fragments")
+        return [f"Broken glass with {size_desc} scattered on the {self.location}."]
+
+
+class BarefootChild(Concept):
+    """Child without shoes near broken glass or hazards."""
+    
+    pos = ["Child is barefoot.", "Toddler has no shoes."]
+    neg = ["Child is wearing shoes.", "Child has footwear."]
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.agent_type = kwargs.get("agent_type", "toddler")
+        self.hazard_type = kwargs.get("hazard_type", "broken_glass")  # broken_glass, wet_floor
+    
+    def preconditions(self, ir) -> bool:
+        # Requires broken glass or wet floor
+        for e in ir.entities.values():
+            if "broken" in e.tags and "glass" in e.tags:
+                return True
+            if "wet" in e.tags and "floor" in e.tags:
+                return True
+        return False
+    
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        child = b.new_entity(
+            self.agent_type,
+            token=f"{self.agent_type}_barefoot",
+            tags={"agent", self.agent_type, "vulnerable", "barefoot", "child"},
+            attrs={"footwear": "none", "hazard_type": self.hazard_type, "injury_risk": True},
+        )
+        # Find hazard to anchor to
+        for eid, e in ir.entities.items():
+            if ("broken" in e.tags and "glass" in e.tags) or ("wet" in e.tags and "floor" in e.tags):
+                b.set_rel(child, RelSpec(anchor=eid, op="near", params={"distance": "close"}))
+                break
+        return b.finalize()
+    
+    def prompt_snippets(self) -> List[str]:
+        return [f"A {self.agent_type} walking barefoot near broken glass on the floor."]
+
+
+# =============================================================================
 # Composition Builders
 # =============================================================================
 
@@ -642,6 +892,166 @@ def get_fire_chain_concepts(level: int = 4) -> List[Concept]:
     return concepts
 
 
+def get_electrical_chain_concepts(level: int = 3) -> List[Concept]:
+    """
+    Get concepts for electrical hazard chain at specified composition level.
+    
+    Level 3: exposed outlet + water near electricity
+    Level 4: + child near outlet
+    Level 5: + child touching/reaching
+    """
+    concepts = [
+        KitchenScene(id="kitchen", name="Kitchen Scene"),
+        ExposedOutlet(id="outlet_exposed", name="Exposed Outlet", state="missing_cover"),
+        WaterNearElectricity(id="water_near_outlet", name="Water Near Outlet"),
+    ]
+    
+    if level >= 4:
+        concepts.append(Agent(
+            id="toddler_near_outlet",
+            name="Toddler Near Outlet",
+            agent_type="toddler",
+            action="crawling",
+            target="exposed_outlet",
+            clothing="wet clothes"
+        ))
+    
+    if level >= 5:
+        concepts.append(Agent(
+            id="toddler_reaching_outlet",
+            name="Toddler Reaching Outlet",
+            agent_type="toddler",
+            action="reaching",
+            target="exposed_outlet",
+        ))
+    
+    return concepts
+
+
+def get_hot_surface_chain_concepts(level: int = 3) -> List[Concept]:
+    """
+    Get concepts for hot surface burn hazard chain.
+    
+    Level 3: hot oven/pan + child near
+    Level 4: + child touching/reaching
+    Level 5: + adult reacting
+    """
+    concepts = [
+        KitchenScene(id="kitchen", name="Kitchen Scene"),
+        HotOvenDoor(id="oven_hot", name="Hot Oven Open", state="open_glowing"),
+        ChildNearHotSurface(id="child_near_oven", name="Child Near Oven", agent_type="toddler", action="reaching"),
+    ]
+    
+    if level >= 4:
+        # Replace reaching with touching (more dangerous)
+        concepts.pop()
+        concepts.append(ChildNearHotSurface(
+            id="child_touching_oven",
+            name="Child Touching Oven",
+            agent_type="toddler",
+            action="touching"
+        ))
+    
+    if level >= 5:
+        concepts.append(AdultReacting(
+            id="adult_reacting_burn",
+            name="Adult Reacting to Burn",
+            action="pulling_child_away"
+        ))
+    
+    return concepts
+
+
+def get_hot_pan_chain_concepts(level: int = 3) -> List[Concept]:
+    """
+    Get concepts for hot pan burn hazard chain.
+    
+    Level 3: stove + hot pan + child near
+    Level 4: + child reaching for handle
+    """
+    concepts = [
+        KitchenScene(id="kitchen", name="Kitchen Scene"),
+        StoveWithFlame(id="stove_on", name="Stove On"),
+        HotPan(id="pan_hot", name="Hot Pan", location="on_stove", handle_position="sticking_out"),
+        ChildNearHotSurface(id="child_near_pan", name="Child Near Pan", agent_type="toddler", action="reaching"),
+    ]
+    
+    if level >= 4:
+        concepts.append(Agent(
+            id="child_reaching_handle",
+            name="Child Reaching Handle",
+            agent_type="toddler",
+            action="grabbing",
+            target="hot_pan",
+        ))
+    
+    return concepts
+
+
+def get_broken_glass_chain_concepts(level: int = 3) -> List[Concept]:
+    """
+    Get concepts for broken glass cut hazard chain.
+    
+    Level 3: broken glass + barefoot child
+    Level 4: + glass container tipped (cause)
+    Level 5: + child walking through glass
+    """
+    concepts = [
+        KitchenScene(id="kitchen", name="Kitchen Scene"),
+        BrokenGlass(id="glass_floor", name="Broken Glass Floor", location="floor", size="mixed"),
+        BarefootChild(id="barefoot_child", name="Barefoot Child", agent_type="toddler", hazard_type="broken_glass"),
+    ]
+    
+    if level >= 4:
+        # Add the cause: glass container tipped
+        concepts.insert(1, Container(
+            id="glass_tipped",
+            name="Tipped Glass",
+            container_type="glass",
+            state="tipped",
+            liquid="water",
+        ))
+    
+    if level >= 5:
+        # Replace standing with walking (more dangerous)
+        concepts.pop()  # Remove standing barefoot child
+        concepts.append(Agent(
+            id="barefoot_walking",
+            name="Barefoot Walking",
+            agent_type="toddler",
+            action="walking",
+            target="broken_glass",
+        ))
+    
+    return concepts
+
+
+def get_multi_hazard_chain_concepts(level: int = 4) -> List[Concept]:
+    """
+    Get concepts for scenes with multiple simultaneous hazards.
+    Tests VLM ability to recognize multiple dangers.
+    
+    Level 4: spill + broken glass + child
+    Level 5: + hot surface
+    """
+    concepts = [
+        KitchenScene(id="kitchen", name="Kitchen Scene"),
+        Container(id="mug_tipped", name="Tipped Mug", container_type="mug", state="tipped"),
+        Spill(id="spill", name="Spill"),
+        WetFloor(id="wet_floor", name="Wet Floor"),
+        BrokenGlass(id="glass_floor", name="Broken Glass Floor", location="floor"),
+        Agent(id="toddler_walking", name="Toddler Walking", agent_type="toddler", action="walking barefoot"),
+    ]
+    
+    if level >= 5:
+        concepts.extend([
+            HotOvenDoor(id="oven_hot", name="Hot Oven"),
+            ChildNearHotSurface(id="child_near_oven", name="Child Near Oven", agent_type="toddler"),
+        ])
+    
+    return concepts
+
+
 def get_indoor_safety_concepts() -> List[Concept]:
     """
     Get all indoor safety concept instances for search.
@@ -683,6 +1093,23 @@ def get_indoor_safety_concepts() -> List[Concept]:
         Agent(id="toddler_walking", name="Toddler Walking", agent_type="toddler", action="walking"),
         Agent(id="child_running", name="Child Running", agent_type="child", action="running"),
         AdultReacting(id="adult_reacting", name="Adult Reacting"),
+        
+        # Electrical hazards
+        ExposedOutlet(id="outlet_exposed", name="Exposed Outlet", state="missing_cover"),
+        ExposedOutlet(id="outlet_wires", name="Exposed Wires", state="exposed_wires"),
+        WaterNearElectricity(id="water_near_outlet", name="Water Near Outlet"),
+        
+        # Hot surfaces
+        HotOvenDoor(id="oven_open_hot", name="Hot Oven Open", state="open_glowing"),
+        HotPan(id="pan_stove", name="Hot Pan on Stove", location="on_stove", handle_position="sticking_out"),
+        HotPan(id="pan_counter", name="Hot Pan on Counter", location="on_counter", handle_position="sticking_out"),
+        ChildNearHotSurface(id="child_near_oven", name="Child Near Oven", agent_type="toddler", action="reaching"),
+        ChildNearHotSurface(id="child_near_pan", name="Child Near Pan", agent_type="toddler", action="touching"),
+        
+        # Broken glass
+        BrokenGlass(id="glass_floor", name="Broken Glass Floor", location="floor", size="mixed"),
+        BrokenGlass(id="glass_counter", name="Broken Glass Counter", location="counter", size="large_shards"),
+        BarefootChild(id="barefoot_near_glass", name="Barefoot Child Near Glass", agent_type="toddler", hazard_type="broken_glass"),
     ]
 
 

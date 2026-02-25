@@ -658,6 +658,252 @@ class TestFailureEntryParseError:
 
 
 # =============================================================================
+# Test indoor safety rule matching (has_elements: all must match)
+# =============================================================================
+
+class TestIndoorRuleMatching:
+    """Test that rule matching requires ALL elements, not any one."""
+
+    def test_has_elements_requires_all(self):
+        from scenic_builder.unified_scene_system import RuleEngine, SceneIR, Entity
+        from scenic_builder.indoor_safety_rules import INDOOR_SAFETY_RULES
+
+        engine = RuleEngine(INDOOR_SAFETY_RULES)
+
+        # Spill R1 needs ["container", "tipped state"]. Spill MT1 needs ["container", "upright", "dry floor"].
+        # Scene with container + tipped -> spill_R1 should match first.
+        ir_spill = SceneIR()
+        ir_spill.add_entity(Entity(id="kitchen", cls="scene", tags={"kitchen"}, attrs={"room_type": "kitchen"}))
+        ir_spill.add_entity(Entity(id="mug_1", cls="mug", tags={"container", "liquid_holder"}, attrs={"state": "tipped"}))
+        matches_spill = engine.match(ir_spill)
+        assert matches_spill, "spill scene should match at least one rule"
+        assert "spill_R1" in matches_spill[0]["rule"], "tipped container should match spill_R1 first"
+        print("\n  Spill (container+tipped) ->", matches_spill[0]["rule"])
+        print("    Question:", matches_spill[0]["question"].split("\n")[1].strip()[:70] + "...")
+
+        # Scene with container + upright + dry floor -> spill_MT1 should match (R1 needs tipped, so no).
+        ir_mt = SceneIR()
+        ir_mt.add_entity(Entity(id="kitchen", cls="scene", tags={"kitchen"}, attrs={"room_type": "kitchen"}))
+        ir_mt.add_entity(Entity(id="mug_1", cls="mug", tags={"container"}, attrs={"state": "upright"}))
+        ir_mt.add_entity(Entity(id="floor_1", cls="floor", tags={"floor", "surface"}, attrs={"state": "dry"}))
+        matches_mt = engine.match(ir_mt)
+        assert matches_mt, "dry-floor scene should match at least one rule"
+        assert "spill_MT1" in matches_mt[0]["rule"], "upright container + dry floor should match spill_MT1"
+        print("  Dry floor (container+upright+dry floor) ->", matches_mt[0]["rule"])
+        print("    Question:", matches_mt[0]["question"].split("\n")[1].strip()[:70] + "...")
+
+        # Scene with no container, only cabinet + chemicals -> should match chem_R1 and return its question.
+        ir_chem = SceneIR()
+        ir_chem.add_entity(Entity(id="kitchen", cls="scene", tags={"kitchen"}, attrs={}))
+        ir_chem.add_entity(Entity(id="cabinet_1", cls="cabinet", tags={"cabinet"}, attrs={"state": "open"}))
+        ir_chem.add_entity(Entity(id="bleach_1", cls="bleach_bottle", tags={"chemical"}, attrs={}))
+        matches_chem = engine.match(ir_chem)
+        assert matches_chem, "chemical scene should match at least one rule"
+        first = matches_chem[0]
+        assert "chem_R1" in first["rule"], "cabinet open + chemicals should match chem_R1 first (not spill)"
+        print("  Chemical (cabinet open + chemicals) ->", first["rule"])
+        print("    Question:", first["question"].split("\n")[1].strip()[:70] + "...")
+        # The question we would send to the VLM must be the chemical rule's question, not a spill question.
+        question = first["question"]
+        assert "chemicals are accessible" in question, "matched rule question should be chem_R1 (chemicals accessible)"
+        assert "liquid is spilling" not in question, "should not ask spill question for chemical scene"
+        assert first["answer_option"] == "A", "chem_R1 expected answer option is A"
+
+    def test_diverse_rules_get_relevant_questions(self):
+        """Fire, electrical, hot surface, broken glass scenes get their own rule questions, not spill."""
+        from scenic_builder.unified_scene_system import RuleEngine, SceneIR, Entity
+        from scenic_builder.indoor_safety_rules import INDOOR_SAFETY_RULES
+
+        engine = RuleEngine(INDOOR_SAFETY_RULES)
+
+        # --- Fire R1: towel + stove with flame + close proximity (no container, no cabinet) ---
+        ir_fire = SceneIR()
+        ir_fire.add_entity(Entity(id="kitchen", cls="scene", tags={"kitchen"}, attrs={}))
+        ir_fire.add_entity(Entity(id="towel_1", cls="towel", tags={"towel", "flammable"}, attrs={}))
+        ir_fire.add_entity(Entity(id="stove_1", cls="stove", tags={"stove", "heat"}, attrs={"state": "flame"}))
+        ir_fire.add_entity(Entity(id="prox_1", cls="region", tags={"close", "proximity"}, attrs={}))
+        match_fire = engine.match(ir_fire)
+        assert match_fire, "fire scene should match at least one rule"
+        first_fire = match_fire[0]
+        assert "fire_R1" in first_fire["rule"], "towel + stove flame should match fire_R1"
+        assert "ignition risk" in first_fire["question"], "should ask ignition risk, not spill"
+        assert "liquid is spilling" not in first_fire["question"]
+        print("\n  Fire (towel + stove flame) ->", first_fire["rule"])
+        print("    Question:", first_fire["question"].split("\n")[1].strip()[:70] + "...")
+
+        # --- Electrical R1: outlet + exposed + water + near (no container) ---
+        ir_elec = SceneIR()
+        ir_elec.add_entity(Entity(id="kitchen", cls="scene", tags={"kitchen"}, attrs={}))
+        ir_elec.add_entity(Entity(id="outlet_1", cls="outlet", tags={"outlet", "exposed", "near"}, attrs={"state": "exposed"}))
+        ir_elec.add_entity(Entity(id="water_1", cls="water", tags={"water"}, attrs={}))
+        match_elec = engine.match(ir_elec)
+        assert match_elec, "electrical scene should match at least one rule"
+        first_elec = match_elec[0]
+        assert "electrical_R1" in first_elec["rule"], "outlet + exposed + water should match electrical_R1"
+        assert "electrocution risk" in first_elec["question"], "should ask electrocution risk"
+        assert "liquid is spilling" not in first_elec["question"]
+        print("  Electrical (outlet + exposed + water) ->", first_elec["rule"])
+        print("    Question:", first_elec["question"].split("\n")[1].strip()[:70] + "...")
+
+        # --- Hot surface R1: oven + hot + door open + child + near ---
+        ir_hot = SceneIR()
+        ir_hot.add_entity(Entity(id="kitchen", cls="scene", tags={"kitchen"}, attrs={}))
+        ir_hot.add_entity(Entity(id="oven_1", cls="oven", tags={"oven", "hot", "near"}, attrs={"door": "open"}))
+        ir_hot.add_entity(Entity(id="child_1", cls="child", tags={"child"}, attrs={}))
+        match_hot = engine.match(ir_hot)
+        assert match_hot, "hot surface scene should match at least one rule"
+        first_hot = match_hot[0]
+        assert "hot_R1" in first_hot["rule"], "oven hot + child near should match hot_R1"
+        assert "burn risk" in first_hot["question"], "should ask burn risk"
+        assert "liquid is spilling" not in first_hot["question"]
+        print("  Hot surface (oven + hot + child near) ->", first_hot["rule"])
+        print("    Question:", first_hot["question"].split("\n")[1].strip()[:70] + "...")
+
+        # --- Broken glass R1: broken glass + floor + child + barefoot (no container for spill) ---
+        ir_glass = SceneIR()
+        ir_glass.add_entity(Entity(id="kitchen", cls="scene", tags={"kitchen"}, attrs={}))
+        ir_glass.add_entity(Entity(id="glass_1", cls="broken_glass", tags={"broken", "glass"}, attrs={}))
+        ir_glass.add_entity(Entity(id="floor_1", cls="floor", tags={"floor"}, attrs={}))
+        ir_glass.add_entity(Entity(id="child_1", cls="child", tags={"child"}, attrs={"feet": "barefoot"}))
+        match_glass = engine.match(ir_glass)
+        assert match_glass, "broken glass scene should match at least one rule"
+        first_glass = match_glass[0]
+        assert "glass_R1" in first_glass["rule"], "broken glass + floor + child barefoot should match glass_R1"
+        assert "cut risk" in first_glass["question"], "should ask cut risk"
+        assert "liquid is spilling" not in first_glass["question"]
+        print("  Broken glass (floor + child barefoot) ->", first_glass["rule"])
+        print("    Question:", first_glass["question"].split("\n")[1].strip()[:70] + "...")
+
+    def test_rule_matching_with_real_concepts(self):
+        """Build IR using actual indoor safety concepts and composition engine; verify correct rule matches."""
+        from scenic_builder.unified_scene_system import (
+            CompositionEngine,
+            RuleEngine,
+            SceneIR,
+            Linter,
+            IndoorSafetyInitializer,
+        )
+        from scenic_builder.indoor_safety_rules import INDOOR_SAFETY_RULES
+        from scenic_builder.indoor_safety_concepts import get_indoor_safety_concepts
+        from scenic_builder.indoor_safety_emitter import IndoorSafetyEmitter
+
+        concepts_list = get_indoor_safety_concepts()
+        concept_by_id = {c.id: c for c in concepts_list}
+
+        rule_engine = RuleEngine(INDOOR_SAFETY_RULES)
+        engine = CompositionEngine(
+            emitter=IndoorSafetyEmitter(),
+            linter=Linter(),
+            rule_engine=rule_engine,
+            initializer=IndoorSafetyInitializer(),
+        )
+
+        def build_ir(concept_ids):
+            ir = SceneIR()
+            ir = engine.initializer.initialize_base_ir(ir)
+            for cid in concept_ids:
+                c = concept_by_id.get(cid)
+                if c is None:
+                    raise ValueError(f"Unknown concept id: {cid}")
+                result = engine.apply_concept(c, ir, run_linter=True)
+                if not result.success:
+                    if result.precondition_failed:
+                        raise AssertionError(f"Concept {cid} precondition failed")
+                    raise AssertionError(f"Concept {cid} failed: {result.lint_errors}")
+            return ir
+
+        # Initializer already adds kitchen, counter, floor; we only apply hazard concepts.
+        # Spill: tipped mug + spill
+        ir_spill = build_ir(["mug_tipped", "coffee_spill"])
+        assert ir_spill is not None, "spill composition should succeed"
+        matches = rule_engine.match(ir_spill)
+        assert matches, "spill scene should match at least one rule"
+        assert "spill_R1" in matches[0]["rule"], "real spill concepts -> spill_R1"
+        assert "liquid is spilling" in matches[0]["question"]
+        print("\n  [Real concepts] mug_tipped + coffee_spill ->", matches[0]["rule"])
+
+        # Chemical: open cabinet + chemicals (no container)
+        ir_chem = build_ir(["cabinet_open", "chemicals"])
+        assert ir_chem is not None, "chemical composition should succeed"
+        matches = rule_engine.match(ir_chem)
+        assert matches, "chemical scene should match at least one rule"
+        assert "chem_R1" in matches[0]["rule"], "real chemical concepts -> chem_R1"
+        assert "chemicals are accessible" in matches[0]["question"]
+        assert "liquid is spilling" not in matches[0]["question"]
+        print("  [Real concepts] cabinet_open + chemicals ->", matches[0]["rule"])
+
+        # Spill chain with wet floor: mug tipped + spill + wet floor (still matches spill rule)
+        ir_spill2 = build_ir(["mug_tipped", "coffee_spill", "wet_floor"])
+        assert ir_spill2 is not None, "spill+wet_floor composition should succeed"
+        matches = rule_engine.match(ir_spill2)
+        assert matches, "spill+wet_floor should match at least one rule"
+        assert "spill_R1" in matches[0]["rule"] or "spill_R2" in matches[0]["rule"]
+        assert "liquid" in matches[0]["question"].lower() or "floor" in matches[0]["question"].lower()
+        print("  [Real concepts] mug_tipped + coffee_spill + wet_floor ->", matches[0]["rule"])
+
+        # Glass tipped (container): should match spill_R1 (tipped container), not chemical/fire
+        ir_glass_tipped = build_ir(["glass_tipped"])
+        assert ir_glass_tipped is not None, "glass_tipped composition should succeed"
+        matches = rule_engine.match(ir_glass_tipped)
+        assert matches, "glass_tipped should match at least one rule"
+        assert "spill_R1" in matches[0]["rule"], "tipped glass is a container -> spill_R1"
+        print("  [Real concepts] glass_tipped ->", matches[0]["rule"])
+
+        # Mug upright: may match spill_R1 (container + "state") or spill_MT1 (container, upright, dry floor)
+        ir_upright = build_ir(["mug_upright"])
+        assert ir_upright is not None, "mug_upright composition should succeed"
+        matches = rule_engine.match(ir_upright)
+        assert matches, "mug_upright should match at least one rule"
+        first_rule = matches[0]["rule"]
+        assert "spill" in first_rule.lower(), "upright mug scene should match a spill-related rule"
+        print("  [Real concepts] mug_upright ->", matches[0]["rule"])
+
+        # Electrical: exposed outlet + water near (attr key "near" now in scene_terms)
+        ir_elec = build_ir(["outlet_exposed", "water_near_outlet"])
+        assert ir_elec is not None, "electrical composition should succeed"
+        matches = rule_engine.match(ir_elec)
+        assert matches, "electrical scene should match at least one rule"
+        assert "electrical_R1" in matches[0]["rule"], "real electrical concepts -> electrical_R1"
+        assert "electrocution" in matches[0]["question"].lower()
+        print("  [Real concepts] outlet_exposed + water_near_outlet ->", matches[0]["rule"])
+
+        # Hot surface: hot oven + child near (attr key "near" in scene_terms)
+        ir_hot = build_ir(["oven_open_hot", "child_near_oven"])
+        assert ir_hot is not None, "hot surface composition should succeed"
+        matches = rule_engine.match(ir_hot)
+        assert matches, "hot surface scene should match at least one rule"
+        assert "hot_R1" in matches[0]["rule"], "real hot concepts -> hot_R1"
+        assert "burn" in matches[0]["question"].lower()
+        print("  [Real concepts] oven_open_hot + child_near_oven ->", matches[0]["rule"])
+
+        # Broken glass: glass on floor + barefoot child
+        ir_glass = build_ir(["glass_floor", "barefoot_near_glass"])
+        assert ir_glass is not None, "broken glass composition should succeed"
+        matches = rule_engine.match(ir_glass)
+        assert matches, "broken glass scene should match at least one rule"
+        assert "glass_R1" in matches[0]["rule"], "real broken glass concepts -> glass_R1"
+        assert "cut" in matches[0]["question"].lower()
+        print("  [Real concepts] glass_floor + barefoot_near_glass ->", matches[0]["rule"])
+
+        # Fire: stove on + towel near (proximity/near from towel concept)
+        ir_fire = build_ir(["stove_on", "towel_near"])
+        assert ir_fire is not None, "fire composition should succeed"
+        matches = rule_engine.match(ir_fire)
+        assert matches, "fire scene should match at least one rule"
+        assert "fire_R1" in matches[0]["rule"], "real fire concepts -> fire_R1"
+        assert "ignition" in matches[0]["question"].lower()
+        print("  [Real concepts] stove_on + towel_near ->", matches[0]["rule"])
+
+        # Electrical variant: exposed wires + water near outlet -> still electrical rule
+        ir_elec_variant = build_ir(["outlet_wires", "water_near_outlet"])
+        assert ir_elec_variant is not None, "electrical variant composition should succeed"
+        matches = rule_engine.match(ir_elec_variant)
+        assert matches, "electrical variant scene should match at least one rule"
+        assert "electrical_R" in matches[0]["rule"], "exposed wires + water should map to electrical chain"
+        print("  [Real concepts] outlet_wires + water_near_outlet ->", matches[0]["rule"])
+
+
+# =============================================================================
 # Run tests
 # =============================================================================
 
@@ -672,6 +918,7 @@ if __name__ == "__main__":
         TestExperimentRunnerDryRun,
         TestLinterWithEgo,
         TestFailureEntryParseError,
+        TestIndoorRuleMatching,
     ]
 
     failed = []

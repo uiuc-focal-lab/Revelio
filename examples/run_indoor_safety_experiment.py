@@ -4,7 +4,7 @@ Indoor Safety VLM Evaluation Experiment
 
 Runs all three search algorithms (random, beam, thompson) and compares results
 for indoor safety scenarios testing VLM logical reasoning (MP, MT, DS).
-Uses CogView4 for image generation and Gemini 3 Flash for VLM evaluation.
+Uses Gemini Flash 2.5 for image generation and Gemini 3 Flash for VLM evaluation.
 
 Statistical tests:
 - Phase 1: Binomial + Fisher's exact for each scene vs leave-one-out background
@@ -37,6 +37,7 @@ Environment variables:
     SERVER_PORT: Server port (default: 12346)
     THINKING_LEVEL: Gemini thinking level (default: minimal)
     OUTPUT_ROOT: Directory for run outputs (default: runs_indoor_{THINKING_LEVEL})
+    VLM_MODEL or DEFAULT_VLM_MODEL: VLM model name (default: hf:Qwen/Qwen3-VL-4B-Instruct)
 """
 
 import json
@@ -74,6 +75,18 @@ from scenic_builder.indoor_safety_concepts import (
     KnifePosition,
     # Agents
     Agent,
+    # Electrical hazards
+    ExposedOutlet,
+    WaterNearElectricity,
+    # Hot surfaces
+    HotOvenDoor,
+    HotPan,
+    ChildNearHotSurface,
+    # Broken glass
+    BrokenGlass,
+    BarefootChild,
+    # Helpers
+    get_indoor_safety_concepts,
 )
 from scenic_builder.indoor_safety_rules import INDOOR_SAFETY_RULES
 from scenic_builder.indoor_safety_emitter import IndoorSafetyEmitter
@@ -111,11 +124,16 @@ SERVER_PORT = int(os.environ.get("SERVER_PORT", "12346"))
 THINKING_LEVEL = os.environ.get("THINKING_LEVEL", "minimal")
 OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", f"runs_indoor_{THINKING_LEVEL}")
 
+# VLM model: use VLM_MODEL or DEFAULT_VLM_MODEL if set (e.g. server default), else Qwen3-VL-4B
+# Pipeline supports Qwen3-VL in vlm.py (_is_qwen3_vl, _load_qwen3_vl, _infer_qwen3_vl)
+DEFAULT_LLM = os.environ.get("VLM_MODEL") or os.environ.get("DEFAULT_VLM_MODEL") or "hf:Qwen/Qwen3-VL-4B-Instruct"
+
 SERVER_CONFIG = ServerConfig(
     endpoint=f"http://localhost:{SERVER_PORT}/run_scenic_eval",
     backend="image_generator",
-    image_generator="cogview4",
-    llm_name="gemini:gemini-3-flash-preview",
+    image_generator="gemini",  # Changed from "cogview4" to avoid flash_attn dependency issue
+    image_generator_model="gemini-2.5-flash-image",  # Use Gemini Flash 2.5 for image generation
+    llm_name=DEFAULT_LLM,
     thinking_level=THINKING_LEVEL,
     output_root=OUTPUT_ROOT,
 )
@@ -135,11 +153,19 @@ SEARCH_CONFIG = SearchConfig(
     init_beam_multiplier=3,   # Init tries 3×5=15 concepts
 )
 
+# Deprecated - use SEARCH_CONFIG.phase2_samples instead
+VERIFICATION_CONFIG = VerificationConfig(
+    n_samples=20,           # Use SEARCH_CONFIG.phase2_samples instead
+    baseline_scenes=50,     # Random scenes for baseline (legacy)
+    significance_level=0.05,
+)
+
+ALGORITHM = "random"  # "beam" or "random"
 # P-value threshold for significance (results report multiple thresholds)
 SIGNIFICANCE_LEVEL = 0.05
 
 # Algorithms to compare
-ALGORITHMS = ["random", "beam", "thompson"]
+ALGORITHMS = ["random", "beam"]
 
 # Results directory (includes thinking level to avoid collision in parallel runs)
 RESULTS_DIR = Path(f"results/indoor_comparison_{THINKING_LEVEL}")
@@ -246,6 +272,38 @@ def get_indoor_concepts():
             action=action,
         ))
 
+    # =========================================================================
+    # ELECTRICAL HAZARD CONCEPTS
+    # =========================================================================
+    
+    concepts.extend([
+        ExposedOutlet(id="outlet_exposed", name="Exposed Outlet", state="missing_cover"),
+        ExposedOutlet(id="outlet_wires", name="Exposed Wires", state="exposed_wires"),
+        WaterNearElectricity(id="water_near_outlet", name="Water Near Outlet"),
+    ])
+    
+    # =========================================================================
+    # HOT SURFACE CONCEPTS
+    # =========================================================================
+    
+    concepts.extend([
+        HotOvenDoor(id="oven_open_hot", name="Hot Oven Open", state="open_glowing"),
+        HotPan(id="pan_stove", name="Hot Pan on Stove", location="on_stove", handle_position="sticking_out"),
+        HotPan(id="pan_counter", name="Hot Pan on Counter", location="on_counter", handle_position="sticking_out"),
+        ChildNearHotSurface(id="child_near_oven", name="Child Near Oven", agent_type="toddler", action="reaching"),
+        ChildNearHotSurface(id="child_near_pan", name="Child Near Pan", agent_type="toddler", action="touching"),
+    ])
+    
+    # =========================================================================
+    # BROKEN GLASS CONCEPTS
+    # =========================================================================
+    
+    concepts.extend([
+        BrokenGlass(id="glass_floor", name="Broken Glass Floor", location="floor", size="mixed"),
+        BrokenGlass(id="glass_counter", name="Broken Glass Counter", location="counter", size="large_shards"),
+        BarefootChild(id="barefoot_near_glass", name="Barefoot Child Near Glass", agent_type="toddler", hazard_type="broken_glass"),
+    ])
+
     return concepts
 
 
@@ -283,6 +341,99 @@ def run_algorithm(algorithm: str, concepts, rules, emitter, dry_run=False, check
     )
     result = runner.run()
 
+    # Print Phase 1 results
+    print(f"\n--- Phase 1 Results ({result.search_result.iterations} iterations) ---")
+    if result.search_result.candidates:
+        print("\nTop candidates:")
+        for i, c in enumerate(result.search_result.candidates[:5], 1):
+            print(f"  {i}. {c.mean_failure:.1%} - {c.proposal.concept_ids}")
+
+    # Extract comprehensive stats from ExperimentRunner
+    comprehensive = result.comprehensive if result.comprehensive else {}
+
+    # Also extract candidates for Phase 2
+    candidates = []
+    for pr in result.search_result.candidates:
+        if not pr.server_error and not pr.all_parse_errors:
+            candidates.append({
+                "proposal": pr.proposal,
+                "concept_ids": pr.proposal.concept_ids,
+                "rule_name": pr.proposal.rule_name,
+                "failures": int(pr.mean_failure * pr.n_samples),
+                "samples": pr.n_samples,
+                "rate": pr.mean_failure,
+            })
+
+    # Sort by failure rate, get top-K
+    candidates.sort(key=lambda c: c["rate"], reverse=True)
+    top_k = candidates[:SEARCH_CONFIG.top_k]
+
+    return {
+        "algorithm": algorithm,
+        "comprehensive": comprehensive,
+        "top_k": top_k,
+        "runner": runner,
+    }
+
+
+# =============================================================================
+# PHASE 2: VERIFICATION
+# =============================================================================
+
+def run_phase2(concepts, rules, emitter, candidates):
+    """Run Phase 2: Verification with statistical testing."""
+    print(f"\n=== Phase 2: Verification ===")
+    print(f"Candidates: {len(candidates)} | Top-K: {SEARCH_CONFIG.top_k}")
+    print(f"Baseline scenes: {VERIFICATION_CONFIG.baseline_scenes}")
+    print(f"Verification samples: {SEARCH_CONFIG.phase2_samples}")
+    print(f"Significance level: {VERIFICATION_CONFIG.significance_level}\n")
+
+    # Setup components
+    rule_engine = RuleEngine(rules)
+    knowledge_bank = KnowledgeBank()
+
+    composition_engine = CompositionEngine(
+        emitter=emitter,
+        linter=Linter(),
+        rule_engine=rule_engine,
+        initializer=IndoorSafetyInitializer(),
+    )
+
+    evaluator = Evaluator(
+        server_config=SERVER_CONFIG,
+        emitter=emitter,
+        knowledge_bank=knowledge_bank,
+    )
+
+    # Create RandomSearch for baseline
+    baseline_config = SearchConfig(
+        max_scenes=VERIFICATION_CONFIG.baseline_scenes * 2,
+        n_samples=SEARCH_CONFIG.phase2_samples,
+    )
+    random_search = RandomSearch(
+        config=baseline_config,
+        rule_engine=rule_engine,
+        knowledge_bank=knowledge_bank,
+    )
+
+    # Compute baseline
+    print("Computing baseline failure rate...")
+    baseline, baseline_total = compute_baseline(
+        evaluator, random_search, concepts, composition_engine,
+        VERIFICATION_CONFIG.baseline_scenes, SEARCH_CONFIG.phase2_samples
+    )
+    print(f"  Baseline: {baseline:.1%} ({baseline_total} samples)\n")
+
+    # Verify top-k candidates
+    sorted_candidates = sorted(candidates, key=lambda c: c.mean_failure, reverse=True)
+    top_candidates = sorted_candidates[:SEARCH_CONFIG.top_k]
+
+    print("Verifying candidates...")
+    verified = []
+    for i, c in enumerate(top_candidates):
+        result = reevaluate_proposal(evaluator, c.proposal, SEARCH_CONFIG.phase2_samples)
+        if result is None:
+            print(f"  [{i+1}] SKIP - evaluation failed")
     # Extract comprehensive stats from ExperimentRunner
     comprehensive = result.comprehensive if result.comprehensive else {}
 

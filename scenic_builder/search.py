@@ -532,15 +532,12 @@ class SearchAlgorithm(ABC):
         """
         Match rules against scene to get a question.
 
-        Returns:
-            Dict with 'question', 'answer', 'rule_name' or None
+        No ALL match -> skip (return None). At least one ALL match -> use middle ground:
+        pick the rule with highest element-fit score (ANY + best-fit).
         """
-        matches = self.rule_engine.match(ir)
-        if not matches:
+        match = self.rule_engine.match_with_best_fit(ir)
+        if match is None:
             return None
-
-        # Use first matching rule
-        match = matches[0]
         return {
             "question": match["question"],
             "answer": match["answer"],
