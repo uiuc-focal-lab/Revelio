@@ -1128,6 +1128,11 @@ class Rule:
     expected_answer: str
     expected_answer_option: str  # The letter option (A/B/C/D) for the expected answer
     evaluation_method: str = "answer-in-response"
+    # If any negation_term is present in scene_terms, the expected answer flips to answer_false.
+    # Used for MT rules whose premise is violated by a contradictory concept (e.g. spill_MT1
+    # assumes dry floor, but a tipped container negates that premise).
+    negation_terms: List[str] = field(default_factory=list)
+    answer_false: str = ""  # Answer when negation_terms are present
 
 
 class RuleSet:
@@ -1431,11 +1436,22 @@ class RuleEngine:
                     best_rule = r
         if best_rule is None:
             return None
+
+        # Check if any negation term is present — if so, the rule's premise is violated
+        # and the expected answer flips (e.g. spill_MT1 assumes dry floor, but a tipped
+        # container means the floor IS wet, so "no spill" conclusion no longer holds).
+        answer = best_rule.expected_answer
+        answer_option = best_rule.expected_answer_option
+        if best_rule.negation_terms and best_rule.answer_false:
+            if any(term in scene_terms for term in best_rule.negation_terms):
+                answer = best_rule.answer_false
+                answer_option = "B"
+
         return {
             "rule": best_rule.name,
             "question": best_rule.question_templates[0],
-            "answer": best_rule.expected_answer,
-            "answer_option": best_rule.expected_answer_option,
+            "answer": answer,
+            "answer_option": answer_option,
             "evaluation_method": best_rule.evaluation_method,
         }
 

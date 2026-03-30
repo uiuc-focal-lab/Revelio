@@ -485,7 +485,7 @@ class APIVLMManager:
             token = os.environ.get("AWS_BEARER_TOKEN_BEDROCK")
             if not token:
                 raise EnvironmentError("AWS_BEARER_TOKEN_BEDROCK environment variable required for Bedrock")
-            self._bedrock_token = token
+            self._bedrock_token = token.replace("\n", "").replace("\r", "").strip()
             self._bedrock_region = os.environ.get("AWS_BEDROCK_REGION", "us-east-1")
             self._bedrock_endpoint = f"https://bedrock-runtime.{self._bedrock_region}.amazonaws.com"
 
@@ -584,6 +584,12 @@ def _is_gemma_vision(name: str) -> bool:
     return "gemma-3" in n and "-it" in n
 
 
+def _is_llama_vision(name: str) -> bool:
+    """Check for Llama 3.2 Vision models."""
+    n = name.lower()
+    return "llama" in n and ("vision" in n or "11b-vision" in n or "90b-vision" in n)
+
+
 class VLMManager:
     def __init__(self):
         self.current_name: Optional[str] = None
@@ -642,6 +648,9 @@ class VLMManager:
 
         elif _is_gemma_vision(model_id):
             self._load_gemma_vision(model_id, dev, quantization)
+
+        elif _is_llama_vision(model_id):
+            self._load_llama_vision(model_id, dev, quant_config, dtype)
 
         else:
             # Try default loading method
@@ -744,6 +753,30 @@ class VLMManager:
         )
         self.model = self.pipeline
 
+    def _load_llama_vision(self, model_id: str, dev: str, quant_config, dtype):
+        """Load Llama 3.2 Vision model (requires HF token for gated model)."""
+        from transformers import MllamaForConditionalGeneration, AutoProcessor
+
+        if huggingface_hub is not None:
+            token = os.environ.get("HUGGINGFACE_TOKEN")
+            if token and not self._hf_logged_in:
+                try:
+                    huggingface_hub.login(token=token, add_to_git_credential=False)
+                    self._hf_logged_in = True
+                except Exception as exc:
+                    logger.warning("Failed to login to Hugging Face Hub: %s", exc)
+
+        model_kwargs = {"device_map": {"": dev}}
+        if quant_config:
+            model_kwargs["quantization_config"] = quant_config
+        elif dtype:
+            model_kwargs["torch_dtype"] = dtype
+
+        self.processor = AutoProcessor.from_pretrained(model_id)
+        self.model = MllamaForConditionalGeneration.from_pretrained(model_id, **model_kwargs)
+        self.tokenizer = self.processor.tokenizer
+        logger.info(f"Loaded Llama Vision model: {model_id}")
+
     def _load_default(self, model_id: str, dev: str, quant_config, dtype):
         """Try default loading method for unknown models."""
         logger.warning(f"Unknown model type '{model_id}', trying default AutoModel loading")
@@ -809,6 +842,9 @@ class VLMManager:
 
         if _is_gemma_vision(self.current_name):
             return self._infer_gemma_vision(prompt, image_path, gen_kwargs)
+
+        if _is_llama_vision(self.current_name):
+            return self._infer_llama_vision(prompt, image, gen_kwargs)
 
         # Try default inference for unknown models
         return self._infer_default(prompt, image, gen_kwargs)
@@ -933,6 +969,34 @@ class VLMManager:
         if isinstance(content, str):
             return content.strip()
         return str(content)
+
+    def _infer_llama_vision(self, prompt: str, image, gen_kwargs: dict) -> str:
+        """Inference for Llama 3.2 Vision models."""
+        if self.processor is None:
+            raise RuntimeError("Llama Vision processor not initialised")
+
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image"},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ]
+
+        text_prompt = self.processor.apply_chat_template(
+            messages, add_generation_prompt=True
+        )
+        inputs = self.processor(
+            images=[image], text=text_prompt, return_tensors="pt"
+        ).to(self.current_device)
+
+        out = self.model.generate(**inputs, **gen_kwargs)
+        generated_ids = out[:, inputs.input_ids.shape[1]:]
+        return self.processor.batch_decode(
+            generated_ids, skip_special_tokens=True
+        )[0].strip()
 
     def _infer_default(self, prompt: str, image, gen_kwargs: dict) -> str:
         """Default inference for unknown models."""

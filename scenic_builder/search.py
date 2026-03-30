@@ -833,6 +833,86 @@ class BeamSearch(SearchAlgorithm):
             n_samples=self.config.n_samples,
         )
 
+    def _inject_missing_chain_seeds(
+        self,
+        concept_catalog: List["Concept"],
+        engine: "CompositionEngine",
+    ) -> List[SceneProposal]:
+        """
+        Inject one depth-2 seed per rule chain not represented in the current beam.
+
+        Called once at generation 2 (first expansion). Chains requiring two concepts
+        to activate (fire, electrical, hot, glass, multi) cannot produce valid
+        single-concept seeds, so they are never seeded by init. This injects one
+        representative pair per missing chain alongside the normal gen-2 expansion
+        proposals, giving MMR the chance to select them based on actual failure rates.
+
+        Depth-1 adversarial building is preserved: init still runs singles-only and
+        MMR picks the best depth-1 states. Injected seeds start at depth 2 and can
+        expand up to max_depth (3 more additions), matching the same ceiling as
+        depth-1 seeds that survived to gen 2.
+        """
+        beam_chains = {
+            state.anchor_rule.split("_")[0]
+            for state in self.beam
+            if state.anchor_rule
+        }
+
+        # Build pairs grouped by chain (CPU-only, ~528 IR builds)
+        pairs_by_chain: Dict[str, List] = {}
+        c_list = list(concept_catalog)
+        for i, c1 in enumerate(c_list):
+            for c2 in c_list[i + 1:]:
+                ir, applied_ids, _ = self._build_scene_with_reason([c1, c2], engine)
+                if ir is None:
+                    continue
+                match = self._match_rule(ir)
+                if match is None:
+                    continue
+                chain = match["rule_name"].split("_")[0]
+                pairs_by_chain.setdefault(chain, []).append(([c1, c2], ir, applied_ids, match))
+
+        missing_chains = sorted(set(pairs_by_chain.keys()) - beam_chains)
+        if not missing_chains:
+            logger.info("INJECT: all chains already represented, skipping injection")
+            return []
+
+        logger.info(f"INJECT: beam chains={sorted(beam_chains)}, injecting for missing={missing_chains}")
+
+        injected = []
+        for chain in missing_chains:
+            candidates = pairs_by_chain[chain]
+            random.shuffle(candidates)
+            for pair, ir, applied_ids, match in candidates:
+                state_hash = frozenset(applied_ids)
+                if state_hash in self.visited_states:
+                    continue
+                self.visited_states.add(state_hash)
+                proposal = self._create_proposal(
+                    ir=ir,
+                    concepts=pair,
+                    applied_ids=applied_ids,
+                    question=match["question"],
+                    answer=match["answer"],
+                    answer_option=match["answer_option"],
+                    rule_name=match["rule_name"],
+                )
+                self._pending_scenes[state_hash] = {
+                    "parent_state": None,
+                    "proposals": [proposal],
+                    "is_anchor": [False],
+                    "concepts": pair,
+                    "applied_ids": applied_ids,
+                    "scene_ir": ir,
+                }
+                injected.append(proposal)
+                logger.info(
+                    f"  INJECT {chain}: concepts={applied_ids} rule={match['rule_name']}"
+                )
+                break
+
+        return injected
+
     def _expand_beam(
         self,
         concept_catalog: List["Concept"],
@@ -848,6 +928,9 @@ class BeamSearch(SearchAlgorithm):
         4. Check if parent's Q_anchor still applies (same rule matches)
         5. Create proposals for both questions if applicable
         6. Mark state as exhausted if no valid expansions found
+
+        At generation 2 (first expansion), also injects one depth-2 seed per rule
+        chain not yet represented in the beam, so all hazard chains get explored.
         """
         if not self.beam:
             raise StopIteration("Beam is empty - no states to expand")
@@ -888,6 +971,13 @@ class BeamSearch(SearchAlgorithm):
             raise StopIteration(
                 f"Could not generate any proposals from {active_states} active beam states"
             )
+
+        # At first expansion: inject depth-2 seeds for chains absent from the beam
+        if self.generation == 2:
+            injected = self._inject_missing_chain_seeds(concept_catalog, engine)
+            if injected:
+                proposals.extend(injected)
+                logger.info(f"INJECT: {len(injected)} missing-chain seeds added to gen-2 proposals")
 
         # Count unique scenes
         unique_scenes = len(self._pending_scenes)
