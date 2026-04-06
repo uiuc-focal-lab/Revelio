@@ -1435,7 +1435,22 @@ class RuleEngine:
                     best_total = total
                     best_rule = r
         if best_rule is None:
-            return None
+            # Indoor rules use params.elements on (typically first) preconditions for best-fit.
+            # Driving RULES_EXT never sets elements; match() can still return hits. In that case
+            # use the highest-priority match from match() order (first in list). If this ruleset
+            # uses element-based preconditions but scoring found no best_rule, keep None.
+            rules_use_elements = any(
+                bool((p.get("params") or {}).get("elements"))
+                for r in self.rules
+                for p in r.preconditions
+            )
+            if rules_use_elements:
+                return None
+            name_to_rule = {r.name: r for r in self.rules}
+            m0 = all_matches[0]
+            best_rule = name_to_rule.get(m0["rule"])
+            if best_rule is None:
+                return None
 
         # Check if any negation term is present — if so, the rule's premise is violated
         # and the expected answer flips (e.g. spill_MT1 assumes dry floor, but a tipped

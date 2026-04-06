@@ -48,3 +48,6 @@ run_qwen.sh
 
 # Valid scenes cache
 valid_scenes_depth5.txt
+
+results/
+LLMCert-C/

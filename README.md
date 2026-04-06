@@ -15,7 +15,8 @@ QUACER-M combines **concepts** (scene elements like "pedestrian", "rain", "chain
 
 ```bash
 # 1. Start server (requires CARLA-compatible GPU)
-GOOGLE_API_KEYS="key1,key2" IMAGE_GEN_DEVICES=0 uvicorn scenic_eval.server:app --port 12345
+# VLM and image-gen pools must use different GPUs (defaults both use 0 and will fail validation).
+GOOGLE_API_KEYS="key1,key2" VLM_DEVICES=0 IMAGE_GEN_DEVICES=1 uvicorn scenic_eval.server:app --port 12345
 
 # 2. Run experiment
 python examples/run_driving_experiment.py
@@ -24,8 +25,8 @@ python examples/run_driving_experiment.py
 ### Indoor Safety Experiments (Image Generation)
 
 ```bash
-# 1. Start server
-GOOGLE_API_KEYS="key1,key2" IMAGE_GEN_DEVICES=0 uvicorn scenic_eval.server:app --port 12345
+# 1. Start server (disjoint GPU lists — adjust indices to your machine)
+GOOGLE_API_KEYS="key1,key2" VLM_DEVICES=0 IMAGE_GEN_DEVICES=1 uvicorn scenic_eval.server:app --port 12345
 
 # 2. Run experiment
 python examples/run_indoor_safety_experiment.py
@@ -220,14 +221,16 @@ result = runner.run()
 
 - **Random Search**: Baseline, samples random concept combinations
 - **Beam Search**: Keeps top-k scenes, expands with new concepts
-- **Thompson Sampling**: Bayesian optimization, balances exploration/exploitation
+- **Thompson Sampling**: Bayesian linear surrogate on concept features; exact discrete Thompson sampling over valid compositions
+- **hybrid_beam_gp_ts** (`create_search_algorithm("hybrid_beam_gp_ts", ...)`): Beam search for `SearchConfig.beam_phase_scenes` evaluations, then GP Thompson sampling on the same discrete pool (`scenic_builder/hybrid_beam_gp_ts.py`). Requires **scikit-learn** (`pip install scikit-learn`).
 
 ## Project Structure
 
 ```
 scenic_builder/           # Core framework
 ├── experiment_runner.py  # Main orchestrator
-├── search.py             # BeamSearch, RandomSearch, ThompsonSearch
+├── search.py             # BeamSearch, RandomSearch, ThompsonSampling
+├── hybrid_beam_gp_ts.py # Optional: beam then GP Thompson (needs scikit-learn)
 ├── evaluator.py          # Server communication
 ├── data_types.py         # Data structures
 ├── driving_concepts.py   # Driving domain concepts
@@ -253,8 +256,8 @@ examples/                 # Runnable experiments
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GOOGLE_API_KEYS` | Comma-separated Gemini API keys | Required |
-| `IMAGE_GEN_DEVICES` | GPU for CARLA/image-gen | `0` |
-| `VLM_DEVICES` | GPU for local VLM (if using HF models) | `0` |
+| `IMAGE_GEN_DEVICES` | GPU for CARLA/image-gen (must not overlap with `VLM_DEVICES`) | `0` |
+| `VLM_DEVICES` | GPU for local HuggingFace VLM workers (must not overlap with `IMAGE_GEN_DEVICES`) | `0` |
 | `SERVER_PORT` | Server port | `12345` |
 | `CARLA_PORT` | CARLA RPC port | `2000` |
 | `THINKING_LEVEL` | Gemini thinking level | `minimal` |

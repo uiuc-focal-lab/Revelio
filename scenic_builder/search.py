@@ -2014,10 +2014,13 @@ def create_search_algorithm(
     knowledge_bank: KnowledgeBank,
 ) -> SearchAlgorithm:
     """Factory for creating search algorithms."""
+    from scenic_builder.hybrid_beam_gp_ts import HybridBeamGPThompson
+
     algorithms = {
         "random": RandomSearch,
         "beam": BeamSearch,
         "thompson": ThompsonSampling,
+        "hybrid_beam_gp_ts": HybridBeamGPThompson,
     }
 
     if algorithm not in algorithms:
@@ -2028,3 +2031,5 @@ def create_search_algorithm(
         rule_engine=rule_engine,
         knowledge_bank=knowledge_bank,
     )
+
+# class Thomp

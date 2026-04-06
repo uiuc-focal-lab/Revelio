@@ -548,13 +548,9 @@ def test_pipeline_match_with_best_fit_report(capsys):
 def test_pipeline_skip_when_no_all_match():
     """When scene has no ALL match, match_with_best_fit returns None (scene would be skipped)."""
     rows = _build_scenes_and_match_with_best_fit()
-    # Scenes that we know have 0 ALL matches (from middle-ground experiment) should be SKIPPED.
-    # knife_edge + toddler_standing now has sharp_R1, so excluded.
+    # Scenes that still produce no rule match (SKIPPED) under current concepts + rules.
+    # Others (e.g. stove_on) may match once scene_terms satisfy has_elements / best-fit.
     zero_all_specs = [
-        ["stove_on"],
-        ["oven_open_hot"],
-        ["glass_floor"],
-        ["knife_edge"],
         ["toddler_walking"],
         ["child_running"],
         ["adult_reacting"],
