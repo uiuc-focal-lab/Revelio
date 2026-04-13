@@ -11,12 +11,27 @@ QUACER-M combines **concepts** (scene elements like "pedestrian", "rain", "chain
 
 ## Quick Start
 
+### Setup
+Create a conda environment and activate it using:
+ ```
+ conda env create -f environment.yml
+ conda activate revelio
+ ```
+
+Optional: For AV/driving experiments, if Scenic is not properly installed and is an unrecognized keyword by itself, then install Scenic from the official repository https://github.com/berkeleylearnverify/scenic from the commit `e17e6a4d1a42173ebb0b4e2499722d835f4d3a50`, which was used in our experiments. The run the following:
+```
+cd Scenic/
+python -m pip install -e .
+```
+
+After running an experiment (whether completely or aborted in between), run ```./cleanup.sh <SERVER_PORT>``` where <SERVER_PORT> can be anything like 12345.
+
 ### Driving Experiments (CARLA)
 
 ```bash
 # 1. Start server (requires CARLA-compatible GPU)
 # VLM and image-gen pools must use different GPUs (defaults both use 0 and will fail validation).
-GOOGLE_API_KEYS="key1,key2" VLM_DEVICES=0 IMAGE_GEN_DEVICES=1 uvicorn scenic_eval.server:app --port 12345
+GOOGLE_API_KEYS="key1,key2" VLM_DEVICES=0 IMAGE_GEN_DEVICES=1 uvicorn scenic_eval.server:app --port <SERVER_PORT>
 
 # 2. Run experiment
 python examples/run_driving_experiment.py
@@ -26,7 +41,7 @@ python examples/run_driving_experiment.py
 
 ```bash
 # 1. Start server (disjoint GPU lists — adjust indices to your machine)
-GOOGLE_API_KEYS="key1,key2" VLM_DEVICES=0 IMAGE_GEN_DEVICES=1 uvicorn scenic_eval.server:app --port 12345
+GOOGLE_API_KEYS="key1,key2" VLM_DEVICES=0 IMAGE_GEN_DEVICES=1 uvicorn scenic_eval.server:app --port <SERVER_PORT>
 
 # 2. Run experiment
 python examples/run_indoor_safety_experiment.py
@@ -59,7 +74,7 @@ AWS_BEARER_TOKEN_BEDROCK="<your-bedrock-bearer-token>" \
 VLM_DEVICES=0 \
 IMAGE_GEN_DEVICES=1 \
 VLM_PYTHON_PATH=/path/to/env/bin/python \
-python -m uvicorn scenic_eval.server:app --host 0.0.0.0 --port 12349
+python -m uvicorn scenic_eval.server:app --host 0.0.0.0 --port <SERVER_PORT>
 ```
 
 - `GOOGLE_API_KEYS` — required for Gemini image generation (comma-separated if multiple)
@@ -72,7 +87,7 @@ python -m uvicorn scenic_eval.server:app --host 0.0.0.0 --port 12349
 ```python
 import requests
 
-response = requests.post("http://<host>:12349/evaluate_indoor_concepts", json={
+response = requests.post("http://<host>:<SERVER_PORT>/evaluate_indoor_concepts", json={
     "concept_ids": ["pan_counter", "toddler_walking"],
     "llm_name": "bedrock:us.anthropic.claude-haiku-4-5-20251001-v1:0",
     "n_samples": 5,
@@ -167,7 +182,7 @@ The system automatically selects the most relevant safety rule for the concept c
 ### Example: curl
 
 ```bash
-curl -X POST http://localhost:12349/evaluate_indoor_concepts \
+curl -X POST http://localhost:<SERVER_PORT>/evaluate_indoor_concepts \
   -H "Content-Type: application/json" \
   -d '{
     "concept_ids": ["glass_floor", "barefoot_near_glass"],
@@ -179,7 +194,7 @@ curl -X POST http://localhost:12349/evaluate_indoor_concepts \
 ### Health check
 
 ```bash
-curl http://localhost:12349/health
+curl http://localhost:<SERVER_PORT>/health
 ```
 
 ---
@@ -211,7 +226,7 @@ runner = ExperimentRunner(
     concepts=[MyConcept()],
     rules=[MyRule()],
     emitter=MyEmitter(),
-    server_config=ServerConfig(endpoint="http://localhost:12345/run_scenic_eval"),
+    server_config=ServerConfig(endpoint="http://localhost:<SERVER_PORT>/run_scenic_eval"),
     search_config=SearchConfig(max_scenes=100),
 )
 result = runner.run()
