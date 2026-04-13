@@ -244,14 +244,48 @@ def main():
                        help="Extract concept scores from vlm.log files instead of JSONL")
     parser.add_argument("--runs-dir", type=str, default=None,
                        help="Runs directory for --from-vlm-logs mode")
+    parser.add_argument("--indoor", action="store_true",
+                       help="Analyze indoor safety experiments instead of driving")
+    parser.add_argument("--exp-dir", type=str, default=None,
+                       help="Directly analyze a specific experiment checkpoint directory")
+    parser.add_argument("--label", type=str, default=None,
+                       help="Label to use when --exp-dir is set")
     args = parser.parse_args()
 
-    experiments = {
-        "minimal": "results/driving_comparison_minimal",
-        "low": "results/driving_comparison_low",
-        "medium": "results/driving_comparison_medium",
-        "high": "results/driving_comparison_high",
-    }
+    if args.exp_dir:
+        cp = args.exp_dir
+        label = args.label or os.path.basename(cp)
+        algos = [args.algo] if args.algo else ["random", "beam", "thompson"]
+        print(f"\n{'#'*80}")
+        print(f"  {label}")
+        print(f"  Checkpoint: {cp}")
+        print(f"{'#'*80}")
+        for algo in algos:
+            jsonl_path = os.path.join(cp, f"{algo}_candidates.jsonl")
+            kb_path = os.path.join(cp, f"{algo}_knowledge_bank.pkl")
+            if not os.path.exists(jsonl_path):
+                continue
+            candidates = load_candidates_from_jsonl(jsonl_path)
+            if any(c.get("concept_scores") for c in candidates):
+                analyze_experiment(candidates, label=f"{label}/{algo}")
+            if os.path.exists(kb_path):
+                analyze_knowledge_bank(kb_path, label=f"{label}/{algo}")
+        return
+
+    if args.indoor:
+        experiments = {
+            "minimal": "results/indoor_comparison_minimal",
+            "low": "results/indoor_comparison_low",
+            "medium": "results/indoor_comparison_medium",
+            "high": "results/indoor_comparison_high",
+        }
+    else:
+        experiments = {
+            "minimal": "results/driving_comparison_minimal",
+            "low": "results/driving_comparison_low",
+            "medium": "results/driving_comparison_medium",
+            "high": "results/driving_comparison_high",
+        }
     runs_dirs = {
         "minimal": "runs_minimal",
         "low": "runs_low",

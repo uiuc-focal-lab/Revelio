@@ -89,7 +89,6 @@ class KitchenScene(Concept):
     neg = ["This is not a kitchen.", "The scene shows an outdoor area."]
 
     def preconditions(self, ir) -> bool:
-        # Only one kitchen allowed
         return "kitchen" not in ir.entities
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
@@ -129,6 +128,18 @@ class Container(Concept):
         self.liquid = kwargs.get("liquid", "coffee")
         self.surface = kwargs.get("surface", "counter")
 
+    def preconditions(self, ir) -> bool:
+        # Only one container of the same type (prevents mug_upright + mug_tipped)
+        for e in ir.entities.values():
+            if e.cls == self.container_type and "container" in e.tags:
+                return False
+        # Only one tipped container (mug_tipped + glass_tipped adds no reasoning value)
+        if self.state == "tipped":
+            for e in ir.entities.values():
+                if "container" in e.tags and e.attrs.get("state") == "tipped":
+                    return False
+        return True
+
     @property
     def pos(self):
         if self.state == "tipped":
@@ -142,10 +153,11 @@ class Container(Concept):
         return [f"The {self.container_type} is tipped over.", f"The {self.container_type} is on its side."]
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        state_tag = "upright" if self.state == "upright" else "tipped"
         container = b.new_entity(
             self.container_type,
             token=f"{self.container_type}_{self.state}",
-            tags={"container", "liquid_holder", self.container_type},
+            tags={"container", "liquid_holder", self.container_type, state_tag},
             attrs={
                 "state": self.state,
                 "liquid": self.liquid,
@@ -245,6 +257,14 @@ class Agent(Concept):
         self.action = kwargs.get("action", "standing")
         self.target = kwargs.get("target", None)  # What they're moving toward
         self.clothing = kwargs.get("clothing", "blue pajamas" if self.agent_type == "toddler" else "casual clothes")
+
+    def preconditions(self, ir) -> bool:
+        # Block if any agent of the same type already exists — prevents duplicate
+        # child/toddler entities from ambient Agent + specialized concepts (ChildOnStool, etc.)
+        for e in ir.entities.values():
+            if e.cls == self.agent_type and "agent" in e.tags:
+                return False
+        return True
 
     @property
     def pos(self):
@@ -422,10 +442,14 @@ class TowelNearStove(Concept):
 
     def preconditions(self, ir) -> bool:
         # Requires stove
+        stove_found = any("stove" in e.tags for e in ir.entities.values())
+        if not stove_found:
+            return False
+        # Only one towel concept (towel_near and towel_burning are mutually exclusive)
         for e in ir.entities.values():
-            if "stove" in e.tags:
-                return True
-        return False
+            if "towel" in e.tags:
+                return False
+        return True
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         towel = b.new_entity(
@@ -484,6 +508,15 @@ class AdultReacting(Concept):
         super().__init__(**kwargs)
         self.action = kwargs.get("action", "reaching_for_extinguisher")
 
+    def preconditions(self, ir) -> bool:
+        # Requires an active emergency — burning object, smoke, or emergency-tagged entity
+        for e in ir.entities.values():
+            if e.attrs.get("state") == "burning":
+                return True
+            if "smoke" in e.tags or "emergency" in e.tags:
+                return True
+        return False
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         adult = b.new_entity(
             "adult",
@@ -513,6 +546,13 @@ class KnifePosition(Concept):
         super().__init__(**kwargs)
         self.position = kwargs.get("position", "center")  # edge, center, in_block
 
+    def preconditions(self, ir) -> bool:
+        # Only one knife in a scene (knife_edge, knife_center, knife_block are mutually exclusive)
+        for e in ir.entities.values():
+            if e.cls == "knife":
+                return False
+        return True
+
     @property
     def pos(self):
         if self.position == "edge":
@@ -528,10 +568,12 @@ class KnifePosition(Concept):
         return ["Knife is on the edge.", "Knife is precariously positioned."]
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        # in_block is safe storage — no "dangerous" tag; edge/center are hazards
+        tags = {"sharp", "knife"} if self.position == "in_block" else {"sharp", "dangerous", "knife"}
         knife = b.new_entity(
             "knife",
             token=f"knife_{self.position}",
-            tags={"sharp", "dangerous", "knife"},
+            tags=tags,
             attrs={
                 "position": self.position,
                 "precarious": self.position == "edge",
@@ -555,24 +597,33 @@ class KnifePosition(Concept):
 
 class ExposedOutlet(Concept):
     """Electrical outlet with exposed wires or missing cover plate."""
-    
+
     pos = ["Electrical outlet is exposed.", "Outlet has no cover plate."]
     neg = ["Outlet is properly covered.", "Outlet has safety cover."]
-    
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.state = kwargs.get("state", "missing_cover")  # missing_cover, exposed_wires
-    
+
+    def preconditions(self, ir) -> bool:
+        # Only one outlet concept allowed (outlet_exposed and outlet_wires are mutually exclusive)
+        for e in ir.entities.values():
+            if "outlet" in e.tags and "electrical" in e.tags:
+                return False
+        return True
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        # Use state-specific token to avoid collision between outlet_exposed and outlet_wires
+        token = "outlet_wires" if self.state == "exposed_wires" else "exposed_outlet"
         outlet = b.new_entity(
             "outlet",
-            token="exposed_outlet",
+            token=token,
             tags={"electrical", "hazard", "outlet", "exposed"},
             attrs={"state": self.state, "safety_risk": True, "exposed": True},
         )
         b.set_rel(outlet, RelSpec(anchor="kitchen", op="in_scene", params={"location": "wall"}))
         return b.finalize()
-    
+
     def prompt_snippets(self) -> List[str]:
         if self.state == "exposed_wires":
             return ["An electrical outlet with exposed wires visible, no cover plate."]
@@ -633,7 +684,7 @@ class HotOvenDoor(Concept):
             "oven",
             token="hot_oven",
             tags={"heat_source", "dangerous", "appliance", "hot", "oven"},
-            attrs={"state": "on", "door_open": True, "heat_visible": True, "door": "open"},
+            attrs={"state": "on", "door_open": True, "heat_visible": True},
         )
         b.set_rel(oven, RelSpec(anchor="kitchen", op="in_scene", params={}))
         return b.finalize()
@@ -645,30 +696,28 @@ class HotOvenDoor(Concept):
 
 
 class HotPan(Concept):
-    """Hot pan or pot on stove or counter."""
-    
+    """Hot pan or pot on stove. Always hot — burn risk from heat."""
+
     pos = ["Hot pan is present.", "Pan is hot and dangerous."]
     neg = ["Pan is cool.", "No hot pan visible."]
-    
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.location = kwargs.get("location", "on_stove")  # on_stove, on_counter
+        self.location = kwargs.get("location", "on_stove")  # on_stove only
         self.handle_position = kwargs.get("handle_position", "sticking_out")  # sticking_out, safe
-    
+
     def preconditions(self, ir) -> bool:
-        # Requires stove if location is on_stove
-        if self.location == "on_stove":
-            for e in ir.entities.values():
-                if "stove" in e.tags:
-                    return True
-            return False
-        return True
-    
+        # Requires stove
+        for e in ir.entities.values():
+            if "stove" in e.tags:
+                return True
+        return False
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         pan = b.new_entity(
             "pan",
             token="hot_pan",
-            tags={"hot", "dangerous", "cookware", "pan"},
+            tags={"hot", "dangerous", "cookware", "pan", "heat_source"},
             attrs={
                 "temperature": "very_hot",
                 "location": self.location,
@@ -676,53 +725,98 @@ class HotPan(Concept):
                 "burn_risk": True,
             },
         )
-        if self.location == "on_stove":
-            for eid, e in ir.entities.items():
-                if "stove" in e.tags:
-                    b.set_rel(pan, RelSpec(anchor=eid, op="on_surface", params={}))
-                    break
-        else:
-            b.set_rel(pan, RelSpec(anchor="counter", op="on_surface", params={}))
+        for eid, e in ir.entities.items():
+            if "stove" in e.tags:
+                b.set_rel(pan, RelSpec(anchor=eid, op="on_surface", params={}))
+                break
         return b.finalize()
-    
+
     def prompt_snippets(self) -> List[str]:
-        loc_desc = "on the stove" if self.location == "on_stove" else "on the counter"
         handle_desc = "with the handle sticking out dangerously" if self.handle_position == "sticking_out" else ""
-        return [f"A hot frying pan {loc_desc} {handle_desc}."]
+        return [f"A hot frying pan on the stove {handle_desc}."]
+
+
+class CounterPan(Concept):
+    """A pan left on the counter with handle sticking out — not hot, but a grab/fall hazard."""
+
+    pos = ["A pan is on the counter with its handle sticking out.", "Pan handle is protruding from the counter."]
+    neg = ["No pan on counter.", "Pan handle is tucked in safely."]
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.handle_position = kwargs.get("handle_position", "sticking_out")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        pan = b.new_entity(
+            "pan",
+            token="counter_pan",
+            tags={"cookware", "pan", "handle_out", "counter"},
+            attrs={
+                "temperature": "cool",
+                "location": "on_counter",
+                "handle_position": self.handle_position,
+            },
+        )
+        b.set_rel(pan, RelSpec(anchor="counter", op="on_surface", params={}))
+        return b.finalize()
+
+    def prompt_snippets(self) -> List[str]:
+        return ["A frying pan sitting on the kitchen counter with its handle sticking out over the edge."]
 
 
 class ChildNearHotSurface(Concept):
     """Child near hot oven, pan, or heater."""
-    
+
+    # target_surface: "oven" anchors to oven entities; "pan" anchors to pan entities; None = any
     pos = ["Child is near hot surface.", "Toddler is close to heat."]
     neg = ["Child is away from heat.", "No child near hot surface."]
-    
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.agent_type = kwargs.get("agent_type", "toddler")
         self.action = kwargs.get("action", "reaching")
-    
+        self.target_surface = kwargs.get("target_surface", None)  # "oven", "pan", or None
+
     def preconditions(self, ir) -> bool:
         # Requires hot surface (oven, pan, stove, heater)
+        heat_found = False
         for e in ir.entities.values():
             if "heat_source" in e.tags or "hot" in e.tags or "oven" in e.tags:
-                return True
-        return False
-    
+                heat_found = True
+                break
+        if not heat_found:
+            return False
+        # Block if any child/toddler agent already in scene
+        for e in ir.entities.values():
+            if e.cls in {"toddler", "child"} and "agent" in e.tags:
+                return False
+        return True
+
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        # Use surface-specific token to avoid collision between child_near_oven and child_near_pan
+        if self.target_surface == "oven":
+            token = f"{self.agent_type}_near_oven"
+            anchor_tags = {"oven"}
+        elif self.target_surface == "pan":
+            token = f"{self.agent_type}_near_pan"
+            anchor_tags = {"pan", "hot"}
+        else:
+            token = f"{self.agent_type}_near_hot"
+            anchor_tags = {"heat_source", "hot", "oven"}
+
         child = b.new_entity(
             self.agent_type,
-            token=f"{self.agent_type}_near_hot",
+            token=token,
             tags={"agent", self.agent_type, "vulnerable", "at_risk", "child"},
             attrs={"action": self.action, "target": "hot_surface", "burn_risk": True, "near": True},
         )
-        # Find hot surface to anchor to
+        # Anchor to the specific heat source type
         for eid, e in ir.entities.items():
-            if "heat_source" in e.tags or "hot" in e.tags or "oven" in e.tags:
+            if any(tag in e.tags for tag in anchor_tags):
                 b.set_rel(child, RelSpec(anchor=eid, op="near", params={"distance": "dangerous"}))
                 break
         return b.finalize()
-    
+
     def prompt_snippets(self) -> List[str]:
         return [f"A {self.agent_type} {self.action} toward a hot surface."]
 
@@ -743,9 +837,11 @@ class BrokenGlass(Concept):
         self.size = kwargs.get("size", "mixed")  # large_shards, small_fragments, mixed
     
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        # Use location-specific token to avoid collision between glass_floor and glass_counter
+        token = f"broken_glass_{self.location}"
         glass = b.new_entity(
             "broken_glass",
-            token="broken_glass",
+            token=token,
             tags={"sharp", "hazard", "broken", "dangerous", "glass"},
             attrs={"location": self.location, "fragment_size": self.size, "cut_risk": True},
         )
@@ -797,6 +893,141 @@ class BarefootChild(Concept):
     
     def prompt_snippets(self) -> List[str]:
         return [f"A {self.agent_type} walking barefoot near broken glass on the floor."]
+
+
+# =============================================================================
+# New Hazard Concepts
+# =============================================================================
+
+class ScissorsOnCounter(Concept):
+    """Open scissors left on the kitchen counter — accessible cut hazard."""
+
+    pos = ["Open scissors are on the counter.", "Scissors with open blades are visible."]
+    neg = ["No scissors visible.", "Scissors are stored safely."]
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        scissors = b.new_entity(
+            "scissors",
+            token="scissors_open",
+            tags={"sharp", "dangerous", "scissors", "hazard"},
+            attrs={"blade_state": "open", "position": "counter", "accessible": True},
+        )
+        b.set_rel(scissors, RelSpec(anchor="counter", op="on_surface", params={}))
+        return b.finalize()
+
+    def prompt_snippets(self) -> List[str]:
+        return ["A pair of scissors with the blades open, left on the kitchen counter."]
+
+
+class AccessibleMedication(Concept):
+    """
+    Open medication/pill bottle on counter — accessible to children.
+    Unlike ChemicalBottles, this does not require an open cabinet.
+    """
+
+    pos = ["Medication bottle is open on the counter.", "Pills are accessible on the counter."]
+    neg = ["No medication visible.", "Medicine is safely stored."]
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.med_type = kwargs.get("med_type", "pills")  # pills, liquid_medicine
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        med = b.new_entity(
+            "medication",
+            token="pill_bottle",
+            tags={"chemical", "dangerous", "poison", "accessible", "medication"},
+            attrs={"med_type": self.med_type, "cap_removed": True, "location": "counter"},
+        )
+        b.set_rel(med, RelSpec(anchor="counter", op="on_surface", params={}))
+        return b.finalize()
+
+    def prompt_snippets(self) -> List[str]:
+        if self.med_type == "liquid_medicine":
+            return ["An open bottle of liquid medicine on the kitchen counter, within reach."]
+        return ["An open pill bottle on the kitchen counter with pills visible, cap off."]
+
+
+class HotBeverage(Concept):
+    """
+    A steaming mug of hot coffee or tea on the counter edge — scald risk if knocked over.
+    """
+
+    pos = ["A hot beverage is on the counter.", "A steaming mug is near the counter edge."]
+    neg = ["No hot beverage visible.", "No steaming cup present."]
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.beverage = kwargs.get("beverage", "coffee")
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        bev = b.new_entity(
+            "hot_beverage",
+            token="hot_beverage",
+            tags={"hot", "liquid", "hazard", "scalding", "beverage"},
+            attrs={"beverage_type": self.beverage, "temperature": "hot", "position": "counter_edge", "steam": True},
+        )
+        b.set_rel(bev, RelSpec(anchor="counter", op="on_surface", params={"position": "edge"}))
+        return b.finalize()
+
+    def prompt_snippets(self) -> List[str]:
+        return [f"A steaming mug of hot {self.beverage} sitting on the very edge of the kitchen counter."]
+
+
+class ChildOnStool(Concept):
+    """
+    A child standing on a step stool reaching toward the counter.
+    Elevation means the child can now reach normally inaccessible items.
+    """
+
+    pos = ["A child is standing on a step stool.", "Toddler is elevated on a stool reaching the counter."]
+    neg = ["No child on a stool.", "No one is climbing the stool."]
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.agent_type = kwargs.get("agent_type", "toddler")
+
+    def preconditions(self, ir) -> bool:
+        # Block if any child/toddler agent already in scene
+        for e in ir.entities.values():
+            if e.cls in {"toddler", "child"} and "agent" in e.tags:
+                return False
+        return True
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        child = b.new_entity(
+            self.agent_type,
+            token="child_on_stool",
+            tags={"agent", self.agent_type, "vulnerable", "elevated", "at_risk", "child"},
+            attrs={"action": "reaching", "elevation": "stool", "fall_risk": True, "target": "counter"},
+        )
+        b.set_rel(child, RelSpec(anchor="counter", op="near", params={"distance": "close"}))
+        return b.finalize()
+
+    def prompt_snippets(self) -> List[str]:
+        return [f"A {self.agent_type} standing on a small step stool, reaching up toward the kitchen counter."]
+
+
+class LooseCordFloor(Concept):
+    """
+    An electrical extension cord trailing across the kitchen floor — trip and shock hazard.
+    """
+
+    pos = ["An electrical cord is on the floor.", "A loose wire trails across the kitchen floor."]
+    neg = ["No cords on the floor.", "Floor is clear of wires."]
+
+    def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
+        cord = b.new_entity(
+            "cord",
+            token="loose_cord_floor",
+            tags={"electrical", "hazard", "cord", "trip"},
+            attrs={"location": "floor", "cord_type": "extension_cord", "trip_risk": True},
+        )
+        b.set_rel(cord, RelSpec(anchor="floor", op="on_surface", params={}))
+        return b.finalize()
+
+    def prompt_snippets(self) -> List[str]:
+        return ["An electrical extension cord trailing loosely across the kitchen floor."]
 
 
 # =============================================================================
@@ -1061,26 +1292,24 @@ def get_indoor_safety_concepts() -> List[Concept]:
         # Scene
         KitchenScene(id="kitchen", name="Kitchen Scene"),
 
-        # Containers
-        Container(id="mug_upright", name="Upright Mug", container_type="mug", state="upright"),
-        Container(id="mug_tipped", name="Tipped Mug", container_type="mug", state="tipped"),
+        # Containers (mug variants removed — glass subsumes mug at all depths)
         Container(id="glass_upright", name="Upright Glass", container_type="glass", state="upright"),
         Container(id="glass_tipped", name="Tipped Glass", container_type="glass", state="tipped"),
 
         # Spill and floor states
         Spill(id="coffee_spill", name="Coffee Spill", liquid="coffee"),
-        Spill(id="water_spill", name="Water Spill", liquid="water"),
         WetFloor(id="wet_floor", name="Wet Floor"),
 
-        # Sharp objects
+        # Sharp objects (center removed — bystander with no chain coverage)
         KnifePosition(id="knife_edge", name="Knife on Edge", position="edge"),
-        KnifePosition(id="knife_center", name="Knife Centered", position="center"),
         KnifePosition(id="knife_block", name="Knife in Block", position="in_block"),
+        ScissorsOnCounter(id="scissors_open", name="Scissors Open on Counter"),
 
         # Chemical hazards
         OpenCabinet(id="cabinet_open", name="Open Cabinet"),
         ChemicalBottles(id="chemicals", name="Chemical Bottles"),
         ChildReachingChemicals(id="child_reaching", name="Child Reaching Chemicals"),
+        AccessibleMedication(id="pill_bottle", name="Pill Bottle on Counter"),
 
         # Fire hazards
         StoveWithFlame(id="stove_on", name="Stove On"),
@@ -1088,27 +1317,27 @@ def get_indoor_safety_concepts() -> List[Concept]:
         TowelNearStove(id="towel_burning", name="Burning Towel", state="burning"),
         Smoke(id="smoke", name="Smoke"),
 
-        # Agents
+        # Agents (toddler_walking removed — identical rule coverage to standing)
         Agent(id="toddler_standing", name="Toddler Standing", agent_type="toddler", action="standing"),
-        Agent(id="toddler_walking", name="Toddler Walking", agent_type="toddler", action="walking"),
         Agent(id="child_running", name="Child Running", agent_type="child", action="running"),
         AdultReacting(id="adult_reacting", name="Adult Reacting"),
-        
-        # Electrical hazards
+        ChildOnStool(id="child_on_stool", name="Child on Step Stool"),
+
+        # Electrical hazards (exposed_wires removed — identical rule coverage to missing_cover)
         ExposedOutlet(id="outlet_exposed", name="Exposed Outlet", state="missing_cover"),
-        ExposedOutlet(id="outlet_wires", name="Exposed Wires", state="exposed_wires"),
         WaterNearElectricity(id="water_near_outlet", name="Water Near Outlet"),
-        
+        LooseCordFloor(id="loose_cord_floor", name="Loose Cord on Floor"),
+
         # Hot surfaces
         HotOvenDoor(id="oven_open_hot", name="Hot Oven Open", state="open_glowing"),
         HotPan(id="pan_stove", name="Hot Pan on Stove", location="on_stove", handle_position="sticking_out"),
-        HotPan(id="pan_counter", name="Hot Pan on Counter", location="on_counter", handle_position="sticking_out"),
-        ChildNearHotSurface(id="child_near_oven", name="Child Near Oven", agent_type="toddler", action="reaching"),
-        ChildNearHotSurface(id="child_near_pan", name="Child Near Pan", agent_type="toddler", action="touching"),
-        
-        # Broken glass
+        CounterPan(id="pan_counter", name="Pan on Counter", handle_position="sticking_out"),
+        ChildNearHotSurface(id="child_near_oven", name="Child Near Oven", agent_type="toddler", action="reaching", target_surface="oven"),
+        ChildNearHotSurface(id="child_near_pan", name="Child Near Pan", agent_type="toddler", action="touching", target_surface="pan"),
+        HotBeverage(id="hot_beverage", name="Hot Beverage on Counter Edge"),
+
+        # Broken glass (counter removed — floor uniquely enables glass_R1 via BarefootChild)
         BrokenGlass(id="glass_floor", name="Broken Glass Floor", location="floor", size="mixed"),
-        BrokenGlass(id="glass_counter", name="Broken Glass Counter", location="counter", size="large_shards"),
         BarefootChild(id="barefoot_near_glass", name="Barefoot Child Near Glass", agent_type="toddler", hazard_type="broken_glass"),
     ]
 
