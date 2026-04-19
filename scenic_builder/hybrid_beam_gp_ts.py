@@ -6,8 +6,12 @@ All logic lives here so core scenic_builder/search.py algorithms stay unchanged.
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+import pickle
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 import numpy as np
@@ -91,6 +95,19 @@ class GPThompsonSampling(ThompsonSampling):
         self._gpr: Optional[Any] = None  # GaussianProcessRegressor when sklearn available
         self._train_rows: List[np.ndarray] = []
         self._train_y: List[float] = []
+        self._wandb: Optional[Any] = None
+        self._attach_wandb()
+
+    def _attach_wandb(self) -> None:
+        """Attach existing wandb run, optionally auto-init if configured."""
+        try:
+            import wandb  # type: ignore
+            self._wandb = wandb
+            if wandb.run is None and os.getenv("HYBRID_GP_WANDB_AUTO_INIT", "0") == "1":
+                project = os.getenv("WANDB_PROJECT", "QuaCerM")
+                wandb.init(project=project)
+        except Exception:
+            self._wandb = None
 
     def _rows_to_feature_matrix(self, row_indices: np.ndarray) -> np.ndarray:
         X = np.zeros((len(row_indices), self.n_features), dtype=np.float64)
@@ -126,6 +143,149 @@ class GPThompsonSampling(ThompsonSampling):
         )
         self._gpr.fit(X, y)
         logger.debug(f"GPThompson GPR refit: n={len(y)}, features={self.n_features}")
+
+        # --- TELEMETRY BLOCK ---
+        params = self._gpr.kernel_.get_params()
+        sigma_0 = float(params.get("k1__sigma_0", 0.0))
+        noise = float(params.get("k2__noise_level", 0.0))
+
+        preds = self._gpr.predict(X)
+        mae = float(np.mean(np.abs(preds - y)))
+
+        available_mask = ~self._is_evaluated
+        idxs = np.flatnonzero(available_mask)
+        if len(idxs) > 0:
+            # Avoid huge predict calls for uncertainty telemetry only.
+            unc_sample_n = int(os.getenv("HYBRID_GP_UNC_SAMPLE_SIZE", "2000"))
+            if len(idxs) > unc_sample_n:
+                rng = np.random.default_rng()
+                idxs_unc = rng.choice(idxs, size=unc_sample_n, replace=False)
+            else:
+                idxs_unc = idxs
+            X_pool = self._rows_to_feature_matrix(idxs_unc)
+            _, std = self._gpr.predict(X_pool, return_std=True)
+            avg_pool_uncertainty = float(np.mean(std))
+        else:
+            avg_pool_uncertainty = 0.0
+
+        logger.info(
+            "GP Update | n_samples: %d | Signal (sigma_0): %.4f | Noise: %.4f | "
+            "Train MAE: %.4f | Pool Unc: %.4f",
+            len(y),
+            sigma_0,
+            noise,
+            mae,
+            avg_pool_uncertainty,
+        )
+
+        if self._wandb is not None and getattr(self._wandb, "run", None) is not None:
+            self._wandb.log(
+                {
+                    "gp/n_samples": int(len(y)),
+                    "gp/sigma_0": sigma_0,
+                    "gp/noise": noise,
+                    "gp/train_mae": mae,
+                    "gp/pool_uncertainty": avg_pool_uncertainty,
+                    "gp/scenes_evaluated": int(self.scenes_evaluated),
+                    "gp/iteration": int(self.iteration),
+                },
+                step=int(self.iteration),
+            )
+
+    def export_phase2_artifacts(self, output_dir: Path, top_k: int = 10) -> Optional[Dict[str, Any]]:
+        """
+        Save final trained GPR model and top-K concept combinations ranked by GP mean.
+        Returns metadata dict if export succeeds, otherwise None.
+        """
+        if self._gpr is None or not self._valid_compositions:
+            return None
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        model_path = output_dir / "gp_final_model.pkl"
+        with open(model_path, "wb") as f:
+            pickle.dump(self._gpr, f)
+
+        idxs = np.arange(len(self._valid_compositions), dtype=np.int64)
+        X_pool = self._rows_to_feature_matrix(idxs)
+        mu = np.asarray(self._gpr.predict(X_pool, return_cov=False), dtype=np.float64).ravel()
+
+        # Save full pool concept-id mapping separately (can be large).
+        pool_map_path = output_dir / "gp_pool_concept_ids.jsonl"
+        with open(pool_map_path, "w") as f:
+            for i, comp in enumerate(self._valid_compositions):
+                concept_ids_full = list(comp.get("applied_base_ids", comp.get("concept_ids", [])))
+                rec = {
+                    "pool_index": int(i),
+                    "composition_key": "|".join(sorted(concept_ids_full)),
+                    "concept_ids": concept_ids_full,
+                    "composition_size": int(comp.get("size", len(concept_ids_full))),
+                }
+                f.write(json.dumps(rec) + "\n")
+
+        order = np.argsort(mu)[::-1][:top_k]
+        top_rows: List[Dict[str, Any]] = []
+        for rank, rel_i in enumerate(order, start=1):
+            i = int(rel_i)
+            comp = self._valid_compositions[i]
+            concept_ids = list(comp.get("applied_base_ids", comp.get("concept_ids", [])))
+            composition_key = "|".join(sorted(concept_ids))
+            top_rows.append(
+                {
+                    "rank": rank,
+                    "pool_index": i,
+                    "predicted_failure_mean": float(mu[i]),
+                    "composition_key": composition_key,
+                    "composition_size": int(comp.get("size", len(comp.get("applied_base_ids", [])))),
+                    "already_evaluated": bool(self._is_evaluated[i]),
+                }
+            )
+
+        top_path = output_dir / "gp_phase2_top10.json"
+        with open(top_path, "w") as f:
+            json.dump(top_rows, f, indent=2)
+
+        logger.info("Saved final GP model to %s", model_path)
+        logger.info("Saved GP top-%d phase-2 combinations to %s", top_k, top_path)
+        logger.info("Saved full GP pool concept-id map to %s", pool_map_path)
+
+        if self._wandb is not None and getattr(self._wandb, "run", None) is not None:
+            self._wandb.log(
+                {
+                    "gp/final_model_path": str(model_path),
+                    "gp/top10_path": str(top_path),
+                    "gp/pool_concept_ids_path": str(pool_map_path),
+                }
+            )
+            try:
+                table = self._wandb.Table(
+                    columns=[
+                        "rank",
+                        "pool_index",
+                        "predicted_failure_mean",
+                        "composition_key",
+                        "composition_size",
+                        "already_evaluated",
+                    ]
+                )
+                for row in top_rows:
+                    table.add_data(
+                        row["rank"],
+                        row["pool_index"],
+                        row["predicted_failure_mean"],
+                        row["composition_key"],
+                        row["composition_size"],
+                        row["already_evaluated"],
+                    )
+                self._wandb.log({"gp/top10_table": table})
+            except Exception:
+                logger.exception("Failed to log GP top-10 table to wandb")
+
+        return {
+            "model_path": str(model_path),
+            "top10_path": str(top_path),
+            "pool_concept_ids_path": str(pool_map_path),
+            "top_rows": top_rows,
+        }
 
     def seed_training_observations(self, xs: List[np.ndarray], ys: List[float]) -> None:
         """Append warm-start observations (e.g. from beam phase) and refit."""
@@ -295,6 +455,21 @@ class HybridBeamGPThompson(SearchAlgorithm):
         self._gp = GPThompsonSampling(config, rule_engine, knowledge_bank)
         self._gp_phase_active = False
         self._gp_switch_completed = False
+        self._final_artifacts_saved = False
+        self._phase_stats: Dict[str, Dict[str, float]] = {
+            "beam": {
+                "n_valid_proposals": 0.0,
+                "sum_mean_failure": 0.0,
+                "sum_failures": 0.0,
+                "sum_samples": 0.0,
+            },
+            "gp": {
+                "n_valid_proposals": 0.0,
+                "sum_mean_failure": 0.0,
+                "sum_failures": 0.0,
+                "sum_samples": 0.0,
+            },
+        }
 
     def propose(
         self,
@@ -315,10 +490,56 @@ class HybridBeamGPThompson(SearchAlgorithm):
         return self._gp.propose(concept_catalog, engine)
 
     def _update_internal(self, result: StepResult) -> None:
+        phase_key = "gp" if self._gp_phase_active else "beam"
+        stats = self._phase_stats[phase_key]
+        for pr in result.proposal_results:
+            if pr.server_error or pr.all_parse_errors:
+                continue
+            stats["n_valid_proposals"] += 1.0
+            stats["sum_mean_failure"] += float(pr.mean_failure)
+            stats["sum_failures"] += float(pr.mean_failure) * float(pr.n_samples)
+            stats["sum_samples"] += float(pr.n_samples)
+
         if not self._gp_phase_active:
             self._beam._update_internal(result)
         else:
             self._gp._update_internal(result)
+
+    def _mean_fr_decomposition(self) -> Dict[str, Any]:
+        def summarize(d: Dict[str, float]) -> Dict[str, float]:
+            n = float(d["n_valid_proposals"])
+            sum_mf = float(d["sum_mean_failure"])
+            sum_fail = float(d["sum_failures"])
+            sum_samp = float(d["sum_samples"])
+            return {
+                "n_valid_proposals": int(n),
+                "mean_fr_unweighted": (sum_mf / n) if n > 0 else 0.0,
+                "mean_fr_sample_weighted": (sum_fail / sum_samp) if sum_samp > 0 else 0.0,
+                "sum_failures": sum_fail,
+                "sum_samples": int(sum_samp),
+            }
+
+        beam = summarize(self._phase_stats["beam"])
+        gp = summarize(self._phase_stats["gp"])
+
+        total_n = beam["n_valid_proposals"] + gp["n_valid_proposals"]
+        total_sum_samples = beam["sum_samples"] + gp["sum_samples"]
+        total_sum_failures = beam["sum_failures"] + gp["sum_failures"]
+        # Reconstruct unweighted numerator from stored running sums
+        total_sum_mean_failure = (
+            float(self._phase_stats["beam"]["sum_mean_failure"])
+            + float(self._phase_stats["gp"]["sum_mean_failure"])
+        )
+        overall = {
+            "n_valid_proposals": int(total_n),
+            "mean_fr_unweighted": (total_sum_mean_failure / total_n) if total_n > 0 else 0.0,
+            "mean_fr_sample_weighted": (
+                total_sum_failures / total_sum_samples
+            ) if total_sum_samples > 0 else 0.0,
+            "sum_failures": total_sum_failures,
+            "sum_samples": int(total_sum_samples),
+        }
+        return {"beam_phase": beam, "gp_phase": gp, "overall": overall}
 
     def _run_gp_switch(self, concept_catalog: List["Concept"], engine: "CompositionEngine") -> None:
         logger.info(
@@ -372,6 +593,8 @@ class HybridBeamGPThompson(SearchAlgorithm):
         base.update({
             "hybrid_gp_phase_active": self._gp_phase_active,
             "hybrid_gp_switch_completed": self._gp_switch_completed,
+            "hybrid_final_artifacts_saved": self._final_artifacts_saved,
+            "hybrid_phase_stats": self._phase_stats,
             "hybrid_beam_sub": self._beam._get_checkpoint_state(),
             "hybrid_gp_sub": self._gp._get_checkpoint_state(),
         })
@@ -381,7 +604,41 @@ class HybridBeamGPThompson(SearchAlgorithm):
         super()._restore_checkpoint_state(state)
         self._gp_phase_active = state.get("hybrid_gp_phase_active", False)
         self._gp_switch_completed = state.get("hybrid_gp_switch_completed", False)
+        self._final_artifacts_saved = state.get("hybrid_final_artifacts_saved", False)
+        self._phase_stats = state.get("hybrid_phase_stats", self._phase_stats)
         if "hybrid_beam_sub" in state:
             self._beam._restore_checkpoint_state(state["hybrid_beam_sub"])
         if "hybrid_gp_sub" in state:
             self._gp._restore_checkpoint_state(state["hybrid_gp_sub"])
+
+    def save_checkpoint(self, checkpoint_dir: Path) -> None:
+        """
+        Save normal checkpoint and, at end of search, export final GP artifacts.
+        """
+        super().save_checkpoint(checkpoint_dir)
+        if self.is_done() and not self._final_artifacts_saved:
+            try:
+                out_dir = Path(checkpoint_dir) / "hybrid_gp_phase2_artifacts"
+                meta = self._gp.export_phase2_artifacts(out_dir, top_k=10)
+                decomp = self._mean_fr_decomposition()
+                decomp_path = out_dir / "phase_mean_fr_decomposition.json"
+                with open(decomp_path, "w") as f:
+                    json.dump(decomp, f, indent=2)
+                logger.info("Saved mean_FR decomposition to %s", decomp_path)
+
+                if self._gp._wandb is not None and getattr(self._gp._wandb, "run", None) is not None:
+                    self._gp._wandb.log(
+                        {
+                            "gp/beam_mean_fr_unweighted": decomp["beam_phase"]["mean_fr_unweighted"],
+                            "gp/beam_mean_fr_sample_weighted": decomp["beam_phase"]["mean_fr_sample_weighted"],
+                            "gp/gp_mean_fr_unweighted": decomp["gp_phase"]["mean_fr_unweighted"],
+                            "gp/gp_mean_fr_sample_weighted": decomp["gp_phase"]["mean_fr_sample_weighted"],
+                            "gp/overall_mean_fr_unweighted": decomp["overall"]["mean_fr_unweighted"],
+                            "gp/overall_mean_fr_sample_weighted": decomp["overall"]["mean_fr_sample_weighted"],
+                            "gp/phase_decomposition_path": str(decomp_path),
+                        }
+                    )
+                if meta is not None:
+                    self._final_artifacts_saved = True
+            except Exception:
+                logger.exception("Failed exporting final GP phase-2 artifacts")

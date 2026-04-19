@@ -251,6 +251,10 @@ class ServerConfig:
     # CARLA backend
     carla_rpc_port: int = 2000
     carla_image: str = "carlasim/carla:0.9.12"
+    carla_name: str = "carla-sim"
+
+    # Client-side HTTP read timeout for POST /run_scenic_eval (CARLA + many VLM samples can exceed 10 min).
+    eval_http_timeout_seconds: float = 600.0
 
     def get_expected_emitter_type(self) -> str:
         """Get expected emitter type for backend. Returns 'unknown' to skip validation for image_generator."""

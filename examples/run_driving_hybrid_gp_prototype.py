@@ -42,6 +42,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import random
 import sys
 from dataclasses import replace
 from datetime import datetime
@@ -66,6 +67,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Prototype: hybrid_beam_gp_ts on driving domain (Phase 1 only)")
     parser.add_argument("--dry-run", action="store_true", help="Mock evaluator (no server)")
     parser.add_argument("--no-checkpoint", action="store_true", help="Disable checkpoint directory")
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=str,
+        default=None,
+        help="Existing checkpoint directory to resume from (overrides timestamped default)",
+    )
     parser.add_argument("--max-scenes", type=int, default=None, help="Override SearchConfig.max_scenes")
     parser.add_argument(
         "--beam-phase-scenes",
@@ -73,10 +80,17 @@ def main() -> None:
         default=None,
         help="Override SearchConfig.beam_phase_scenes (beam budget before GP)",
     )
+    parser.add_argument("--beam-width", type=int, default=None, help="Override SearchConfig.beam_width") 
     parser.add_argument(
         "--compact",
         action="store_true",
         help="Use smaller beam settings (not the same as run_driving_experiment.py)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Global random seed for reproducible reruns (python/numpy/torch + SearchConfig.seed)",
     )
     args = parser.parse_args()
 
@@ -97,6 +111,15 @@ def main() -> None:
     rde = _load_driving_experiment_module()
     from scenic_builder.data_types import SearchConfig, VerificationConfig
     from scenic_builder import ExperimentRunner
+    import numpy as np
+    import torch
+
+    # Global seed for reproducibility across sampling paths.
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
 
     concepts = rde.get_driving_concepts()
     rules = rde.RULES_EXT
@@ -111,6 +134,7 @@ def main() -> None:
             n_samples=base.n_samples,
             top_k=min(5, base.top_k),
             phase2_samples=base.phase2_samples,
+            seed=args.seed,
             beam_phase_scenes=beam_phase,
             beam_width=3,
             max_depth=4,
@@ -127,12 +151,27 @@ def main() -> None:
         )
         if beam_phase > max_scenes:
             beam_phase = max_scenes
-        search_config = replace(base, max_scenes=max_scenes, beam_phase_scenes=beam_phase)
+        search_config = replace(
+            base,
+            max_scenes=max_scenes,
+            beam_phase_scenes=beam_phase,
+            seed=args.seed,
+        )
+        beam_width = args.beam_width if args.beam_width is not None else base.beam_width
+        search_config = replace(
+            search_config,
+            beam_width=beam_width,
+        )
 
     results_dir = Path("results/driving_hybrid_gp_prototype")
     results_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    checkpoint_dir = None if args.no_checkpoint else results_dir / f"experiment_{timestamp}"
+    if args.no_checkpoint:
+        checkpoint_dir = None
+    elif args.checkpoint_dir:
+        checkpoint_dir = Path(args.checkpoint_dir)
+    else:
+        checkpoint_dir = results_dir / f"experiment_{timestamp}"
     if checkpoint_dir:
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
@@ -142,6 +181,7 @@ def main() -> None:
     print(f"Algorithm: hybrid_beam_gp_ts")
     print(f"Search: {'compact' if args.compact else 'same as run_driving_experiment.py SEARCH_CONFIG'}")
     print(f"max_scenes={search_config.max_scenes}, beam_phase_scenes={search_config.beam_phase_scenes}")
+    print(f"seed={args.seed}")
     print(f"Endpoint: {rde.SERVER_CONFIG.endpoint}")
     print(f"Model: {rde.SERVER_CONFIG.llm_name} (thinking={rde.THINKING_LEVEL})")
     if checkpoint_dir:
@@ -186,6 +226,7 @@ def main() -> None:
             "n_samples": search_config.n_samples,
             "beam_width": search_config.beam_width,
             "max_depth": search_config.max_depth,
+            "seed": args.seed,
         },
         "phase1_summary": p1,
         "background": bg,
