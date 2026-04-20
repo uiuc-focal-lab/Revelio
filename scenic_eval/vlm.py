@@ -56,6 +56,7 @@ logger = logging.getLogger(__name__)
 API_MODEL_DEFAULTS = {
     "gemini": "gemini-2.5-flash",  # Current stable
     "claude": "claude-haiku-4-5-20251015",  # Latest Haiku
+    "vllm": "zai-org/GLM-4.6V-Flash",  # Default vLLM-served model
 }
 
 # Available API models
@@ -72,6 +73,8 @@ API_MODELS = {
     "claude-sonnet-4.5": "claude-sonnet-4-5-20250929",
     "claude-opus": "claude-opus-4-5-20251101",
     "claude-opus-4.5": "claude-opus-4-5-20251101",
+    # vLLM-served models (OpenAI-compatible HTTP endpoint)
+    "glm-4.6v-flash": "zai-org/GLM-4.6V-Flash",
 }
 
 
@@ -361,8 +364,10 @@ class APIVLMManager:
         provider, model_name = name.split(":", 1)
         provider = provider.lower()
 
-        if provider not in ("gemini", "claude", "bedrock"):
-            raise ValueError(f"Unknown API provider: {provider}. Supported: gemini, claude, bedrock")
+        if provider not in ("gemini", "claude", "bedrock", "vllm"):
+            raise ValueError(
+                f"Unknown API provider: {provider}. Supported: gemini, claude, bedrock, vllm"
+            )
 
         # Use default model if none specified
         if not model_name:
@@ -378,6 +383,8 @@ class APIVLMManager:
             self._ensure_anthropic()
         elif provider == "bedrock":
             self._ensure_bedrock()
+        elif provider == "vllm":
+            self._ensure_vllm()
 
         logger.info(f"Configured API model: {provider}:{self.model_id}")
 
@@ -416,6 +423,8 @@ class APIVLMManager:
             return self._infer_claude(prompt, image_path, max_new_tokens, temperature)
         elif self.provider == "bedrock":
             return self._infer_bedrock(prompt, image_path, max_new_tokens, temperature)
+        elif self.provider == "vllm":
+            return self._infer_vllm(prompt, image_path, max_new_tokens, temperature)
         else:
             raise ValueError(f"Unknown provider: {self.provider}")
 
@@ -533,6 +542,70 @@ class APIVLMManager:
                     time.sleep(wait)
                 else:
                     raise RuntimeError(f"Bedrock API failed after 3 attempts: {e}") from e
+
+    def _ensure_vllm(self):
+        """Resolve vLLM server URL and fail fast if it is unreachable."""
+        import requests as http_requests
+
+        if not hasattr(self, "_vllm_server_url") or self._vllm_server_url is None:
+            self._vllm_server_url = os.environ.get(
+                "VLLM_SERVER_URL", "http://localhost:18080"
+            ).rstrip("/")
+            try:
+                resp = http_requests.get(f"{self._vllm_server_url}/health", timeout=5)
+                resp.raise_for_status()
+            except Exception as e:
+                raise EnvironmentError(
+                    f"vLLM server not reachable at {self._vllm_server_url}: {e}. "
+                    f"Start it with `python -m vllm.entrypoints.openai.api_server "
+                    f"--model {self.model_id} --port 18080 --trust-remote-code`, "
+                    f"or set VLLM_SERVER_URL."
+                ) from e
+
+    def _infer_vllm(self, prompt: str, image_path: str, max_new_tokens: int, temperature: float) -> str:
+        """Inference against a vLLM OpenAI-compatible chat-completions endpoint."""
+        import requests as http_requests
+
+        self._ensure_vllm()
+
+        with open(image_path, "rb") as f:
+            image_b64 = base64.standard_b64encode(f.read()).decode("utf-8")
+
+        ext = image_path.lower().rsplit(".", 1)[-1]
+        mime = "jpeg" if ext == "jpg" else ext
+        data_url = f"data:image/{mime};base64,{image_b64}"
+
+        payload = {
+            "model": self.model_id,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                    {"type": "text", "text": prompt},
+                ],
+            }],
+            "max_tokens": max_new_tokens,
+            "temperature": temperature,
+        }
+
+        for attempt in range(3):
+            try:
+                resp = http_requests.post(
+                    f"{self._vllm_server_url}/v1/chat/completions",
+                    json=payload,
+                    timeout=120,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                return data["choices"][0]["message"]["content"].strip()
+            except Exception as e:
+                if attempt < 2:
+                    wait = 2 ** attempt
+                    logger.warning(f"vLLM attempt {attempt + 1} failed: {e}. Retrying in {wait}s...")
+                    import time
+                    time.sleep(wait)
+                else:
+                    raise RuntimeError(f"vLLM API failed after 3 attempts: {e}") from e
 
 
 def _get_quantization_config(quantization: str, device: str):
@@ -1022,7 +1095,7 @@ class VLMManager:
 def is_api_model(name: str) -> bool:
     """Check if model name refers to an API-based model."""
     prefix = name.split(":")[0].lower() if ":" in name else ""
-    return prefix in ("gemini", "claude", "bedrock")
+    return prefix in ("gemini", "claude", "bedrock", "vllm")
 
 
 def is_hf_model(name: str) -> bool:
