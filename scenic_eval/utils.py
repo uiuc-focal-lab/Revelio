@@ -7,6 +7,22 @@ from typing import Optional, Sequence
 logger = logging.getLogger("scenic_eval.utils")
 
 
+def extract_question_and_options(full_template: str) -> str:
+    """Extract only the question line and (A)/(B) options from a full rule template.
+
+    Drops any leading 'Rule:', 'Observation:', or 'Rule 1:' etc. lines so the
+    prompt contains only the question and answer options.
+    """
+    if not full_template or not full_template.strip():
+        return full_template
+    lines = full_template.strip().split("\n")
+    for i, line in enumerate(lines):
+        if "(A)" in line:
+            start = max(0, i - 1)  # question line is typically right before (A)
+            return "\n".join(lines[start:]).strip()
+    return full_template.strip()
+
+
 def timestamp_str():
     return time.strftime("%Y%m%d-%H%M%S")
 

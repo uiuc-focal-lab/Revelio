@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -20,9 +21,9 @@ try:
 except ImportError:
     HAS_GEMINI = False
 
+# Lazy import for CogView4 - only import when actually needed to avoid diffusers loading all pipelines
 try:
     import torch
-    from diffusers import CogView4Pipeline
     HAS_COGVIEW4 = True
 except ImportError:
     HAS_COGVIEW4 = False
@@ -38,103 +39,123 @@ class ImageGenerator:
 
 class GeminiGenerator(ImageGenerator):
     """Google Gemini image generator."""
-    
+
     def __init__(self, model_id: str = "gemini-3-pro-image-preview", api_key: Optional[str] = None, image_size: str = "1K"):
         if not HAS_GEMINI:
             raise ImportError("google-genai package required. Install with: pip install google-genai")
         self.model_id = model_id
         self.image_size = image_size
-        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if not self.api_key:
-            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY environment variable or api_key parameter required")
+        # Get API keys from parameter, GEMINI_API_KEY, or GOOGLE_API_KEYS (comma-separated)
+        if api_key:
+            self.api_keys = [api_key]
+        elif os.environ.get("GEMINI_API_KEY"):
+            self.api_keys = [os.environ.get("GEMINI_API_KEY")]
+        elif os.environ.get("GOOGLE_API_KEYS"):
+            keys_str = os.environ.get("GOOGLE_API_KEYS", "")
+            self.api_keys = [k.strip() for k in keys_str.split(",") if k.strip()]
+        else:
+            self.api_keys = []
+        if not self.api_keys:
+            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEYS environment variable or api_key parameter required")
+        self.api_key = random.choice(self.api_keys)
         self.client = genai.Client(api_key=self.api_key)
-    
+        logger.info(f"GeminiGenerator using key ...{self.api_key[-6:]}")
+
+    def _switch_key(self, failed_key: str, keys_tried: set) -> bool:
+        """Switch to an untried API key. Returns True if a new key was found."""
+        untried = [k for k in self.api_keys if k not in keys_tried]
+        if not untried:
+            return False
+        self.api_key = random.choice(untried)
+        self.client = genai.Client(api_key=self.api_key)
+        logger.info(f"Switched to key ...{self.api_key[-6:]} after quota error on ...{failed_key[-6:]}")
+        return True
+
     def generate(self, prompt: str, output_path: Path, **kwargs) -> Path:
-        """Generate image using Google Gemini API with streaming."""
-        try:
-            from google.genai import types
-            import mimetypes
-            
-            logger.info(f"Generating image with Gemini model: {self.model_id}")
-            
-            # Create content with text prompt
-            contents = [
-                types.Content(
-                    role="user",
-                    parts=[types.Part.from_text(text=prompt)],
-                ),
-            ]
-            
-            # Configure for image generation
-            # Try to create config with response_modalities
+        """Generate image using Google Gemini API with streaming, retrying on quota errors."""
+        from google.genai import types
+        import mimetypes
+
+        keys_tried = set()
+        last_exc = None
+
+        while True:
+            current_key = self.api_key
+            if current_key in keys_tried:
+                raise RuntimeError(f"Gemini generation failed: all keys exhausted. Last error: {last_exc}") from last_exc
+            keys_tried.add(current_key)
+
             try:
-                generate_content_config = types.GenerateContentConfig(
-                    response_modalities=["IMAGE", "TEXT"],
-                )
-            except Exception:
-                # Fallback if response_modalities not supported
-                generate_content_config = types.GenerateContentConfig()
-            
-            # Use streaming to get image chunks
-            image_found = False
-            file_index = 0
-            
-            for chunk in self.client.models.generate_content_stream(
-                model=self.model_id,
-                contents=contents,
-                config=generate_content_config,
-            ):
-                # Check if chunk has image data
-                if (
-                    chunk.candidates is None
-                    or len(chunk.candidates) == 0
-                    or chunk.candidates[0].content is None
-                    or chunk.candidates[0].content.parts is None
-                    or len(chunk.candidates[0].content.parts) == 0
+                # Create content with text prompt
+                contents = [
+                    types.Content(
+                        role="user",
+                        parts=[types.Part.from_text(text=prompt)],
+                    ),
+                ]
+
+                # Configure for image generation
+                try:
+                    generate_content_config = types.GenerateContentConfig(
+                        response_modalities=["IMAGE", "TEXT"],
+                    )
+                except Exception:
+                    generate_content_config = types.GenerateContentConfig()
+
+                # Use streaming to get image chunks
+                image_found = False
+                file_index = 0
+
+                for chunk in self.client.models.generate_content_stream(
+                    model=self.model_id,
+                    contents=contents,
+                    config=generate_content_config,
                 ):
-                    continue
-                
-                part = chunk.candidates[0].content.parts[0]
-                
-                # Check for inline_data (image) - inline_data is a Blob object
-                if hasattr(part, 'inline_data') and part.inline_data is not None:
-                    # Check if it has data attribute (Blob object)
-                    if hasattr(part.inline_data, 'data') and part.inline_data.data:
-                        # Data is already bytes (not base64)
-                        data_buffer = part.inline_data.data
-                        
-                        # Determine file extension from mime_type
-                        mime_type = getattr(part.inline_data, 'mime_type', 'image/png')
-                        file_extension = mimetypes.guess_extension(mime_type) or '.png'
-                        
-                        # Update output path with correct extension if needed
-                        final_output_path = output_path
-                        if not str(output_path).endswith(file_extension):
-                            final_output_path = output_path.with_suffix(file_extension)
-                        
-                        # Save image
-                        with open(final_output_path, 'wb') as f:
-                            f.write(data_buffer)
-                        
-                        # Update output_path to the actual saved path
-                        output_path = final_output_path
-                        
-                        image_found = True
-                        file_index += 1
-                        logger.info(f"Received image chunk {file_index}, size: {len(data_buffer)} bytes")
-                        break  # Got the image, no need to continue streaming
-                elif hasattr(part, 'text') and part.text:
-                    # Log any text responses (debugging)
-                    logger.debug(f"Gemini text response: {part.text[:100]}")
-            
-            if not image_found:
-                raise RuntimeError("No image data found in Gemini response stream")
-            
-            logger.info(f"Gemini generated image: {output_path}")
-            return output_path
-        except Exception as exc:
-            logger.exception("Gemini generation failed")
-            raise RuntimeError(f"Gemini generation failed: {exc}") from exc
+                    if (
+                        chunk.candidates is None
+                        or len(chunk.candidates) == 0
+                        or chunk.candidates[0].content is None
+                        or chunk.candidates[0].content.parts is None
+                        or len(chunk.candidates[0].content.parts) == 0
+                    ):
+                        continue
+
+                    part = chunk.candidates[0].content.parts[0]
+
+                    if hasattr(part, 'inline_data') and part.inline_data is not None:
+                        if hasattr(part.inline_data, 'data') and part.inline_data.data:
+                            data_buffer = part.inline_data.data
+                            mime_type = getattr(part.inline_data, 'mime_type', 'image/png')
+                            file_extension = mimetypes.guess_extension(mime_type) or '.png'
+                            final_output_path = output_path
+                            if not str(output_path).endswith(file_extension):
+                                final_output_path = output_path.with_suffix(file_extension)
+                            with open(final_output_path, 'wb') as f:
+                                f.write(data_buffer)
+                            output_path = final_output_path
+                            image_found = True
+                            file_index += 1
+                            logger.info(f"Received image chunk {file_index}, size: {len(data_buffer)} bytes")
+                            break
+                    elif hasattr(part, 'text') and part.text:
+                        logger.debug(f"Gemini text response: {part.text[:100]}")
+
+                if not image_found:
+                    raise RuntimeError("No image data found in Gemini response stream")
+
+                logger.info(f"Gemini generated image: {output_path}")
+                return output_path
+
+            except Exception as exc:
+                exc_str = str(exc)
+                # On quota/rate-limit errors, try switching to another key
+                if "429" in exc_str or "RESOURCE_EXHAUSTED" in exc_str or "quota" in exc_str.lower():
+                    last_exc = exc
+                    if self._switch_key(current_key, keys_tried):
+                        continue  # retry with new key
+                # Non-quota error or no other key available — raise immediately
+                logger.exception("Gemini generation failed")
+                raise RuntimeError(f"Gemini generation failed: {exc}") from exc
 
 
 class CogView4Generator(ImageGenerator):
@@ -168,6 +189,8 @@ class CogView4Generator(ImageGenerator):
     def _load_pipeline(self):
         """Load the CogView4 pipeline."""
         if self._pipe is None:
+            # Lazy import to avoid loading diffusers pipelines when not using CogView4
+            from diffusers import CogView4Pipeline
             logger.info(f"Loading CogView4 model: {self.model_id}")
             self._pipe = CogView4Pipeline.from_pretrained(
                 self.model_id,
@@ -290,9 +313,11 @@ class ImageGeneratorManager:
             name = "cogview4"
 
         elif generator_type == "gemini":
+            # API key resolution is handled inside GeminiGenerator (with rotation)
+            api_key = kwargs.get("api_key")
             generator = GeminiGenerator(
                 model_id=kwargs.get("model_id", "gemini-3-pro-image-preview"),
-                api_key=kwargs.get("api_key") or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"),
+                api_key=api_key,
                 image_size=kwargs.get("image_size", "1K"),
             )
             name = f"gemini-{kwargs.get('model_id', '3-pro-image-preview')}"
@@ -320,4 +345,3 @@ class ImageGeneratorManager:
             self.load("placeholder")
         
         return self.current_generator.generate(prompt, output_path, **kwargs)
-

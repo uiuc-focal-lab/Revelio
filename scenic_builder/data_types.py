@@ -136,6 +136,11 @@ class SearchConfig:
     phase2_samples: int = 20  # VLM samples per top-k scene (phase 2)
     seed: Optional[int] = None
 
+    # Hybrid beam → GP-Thompson (scenic_builder.hybrid_beam_gp_ts): beam Phase-1
+    # evaluations before switching to GP Thompson on the discrete pool.
+    # Should be <= max_scenes. If >= max_scenes, the GP phase never runs.
+    beam_phase_scenes: int = 100
+
     # Beam search - tuned for 200 scene budget (exploit > explore)
     beam_width: int = 3          # Narrow beam for focused exploitation
     max_depth: int = 4           # Max concepts per composition
@@ -246,6 +251,10 @@ class ServerConfig:
     # CARLA backend
     carla_rpc_port: int = 2000
     carla_image: str = "carlasim/carla:0.9.12"
+    carla_name: str = "carla-sim"
+
+    # Client-side HTTP read timeout for POST /run_scenic_eval (CARLA + many VLM samples can exceed 10 min).
+    eval_http_timeout_seconds: float = 600.0
 
     def get_expected_emitter_type(self) -> str:
         """Get expected emitter type for backend. Returns 'unknown' to skip validation for image_generator."""

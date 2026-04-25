@@ -68,17 +68,24 @@ def restart_carla(
             "CARLA did not open RPC port in time. Recent logs:\n" + (logs or "<no output>")
         )
 
-    for _ in range(15):
+    last_err: str = ""
+    for attempt in range(25):
         try:
             client = carla.Client("127.0.0.1", rpc_port)
-            client.set_timeout(2.0)
+            client.set_timeout(5.0)
             client.get_world()
             return
-        except Exception:
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"
             time.sleep(2)
 
     logs = _docker_logs(name)
     _docker(f"docker rm -f {shlex.quote(name)} >/dev/null 2>&1 || true")
     raise RuntimeError(
-        "CARLA not ready after 15 attempts. Recent logs:\n" + (logs or "<no output>")
+        "CARLA RPC port is open but get_world() failed after 25 attempts (~50s). "
+        f"Last error: {last_err}. "
+        "Common causes: Python carla client version != simulator (use 0.9.12 client with "
+        "carlasim/carla:0.9.12), GPU/Vulkan in container, or simulator still loading. "
+        "Recent container logs:\n"
+        + (logs or "<no output>")
     )

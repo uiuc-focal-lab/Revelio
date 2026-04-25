@@ -1,0 +1,13 @@
+Scenario,Model,Weather,Correct,Total,Accuracy
+Right Turn (SC),LLAVA,Clear Noon,233,250,93.2
+Right Turn (SC),LLAVA,Hardrain Noon,140,250,56.00000000000001
+Right Turn (SC),QWEN2_VL,Clear Noon,208,250,83.2
+Right Turn (SC),QWEN2_VL,Hardrain Noon,15,250,6.0
+Braking (CF_BRK),LLAVA,Clear Noon,44,172,25.581395348837212
+Braking (CF_BRK),LLAVA,Hardrain Noon,110,172,63.95348837209303
+Braking (CF_BRK),QWEN2_VL,Clear Noon,93,172,54.06976744186046
+Braking (CF_BRK),QWEN2_VL,Hardrain Noon,147,172,85.46511627906976
+Object Recognition (OBJ_RCGN),LLAVA,Clear Noon,113,172,65.69767441860465
+Object Recognition (OBJ_RCGN),LLAVA,Hardrain Noon,96,172,55.81395348837209
+Object Recognition (OBJ_RCGN),QWEN2_VL,Clear Noon,142,172,82.55813953488372
+Object Recognition (OBJ_RCGN),QWEN2_VL,Hardrain Noon,149,172,86.62790697674419

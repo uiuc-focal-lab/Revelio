@@ -41,3 +41,13 @@ LLM.md
 .env
 *.env
 scripts/gpu_holder.py
+
+# Run scripts containing API keys
+run_haiku.sh
+run_qwen.sh
+
+# Valid scenes cache
+valid_scenes_depth5.txt
+
+results/
+LLMCert-C/

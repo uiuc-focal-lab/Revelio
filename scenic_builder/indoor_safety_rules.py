@@ -59,6 +59,9 @@ class LogicalRule:
     answer_true: str
     answer_false: str
     ground_truth_when_shown: bool = True  # What's true when scene shows this rule applies
+    # Scene terms that contradict the rule's premise — flips expected answer to answer_false.
+    # Used for MT rules: e.g. spill_MT1 assumes dry floor, negated by "tipped" container.
+    negation_terms: List[str] = field(default_factory=list)
 
 
 # =============================================================================
@@ -138,7 +141,7 @@ SPILL_RULES = [
         antecedent="Liquid spilled onto the floor",
         consequent="The floor is wet",
         reasoning_depth=1,
-        visual_elements=["container", "upright", "dry floor"],
+        visual_elements=["container", "upright"],
         question_template=(
             "Rule: If liquid spills onto the floor, the floor becomes wet.\n"
             "Observation: The floor is completely dry.\n"
@@ -149,6 +152,64 @@ SPILL_RULES = [
         answer_true="Yes, liquid did not spill onto the floor",
         answer_false="No, we cannot conclude that",
         ground_truth_when_shown=True,  # When floor is dry, the MT conclusion is TRUE
+        negation_terms=["tipped"],  # Tipped container means floor IS wet — MT premise violated
+    ),
+    # R4 (new, broader): tipped container + child present → spill/slip risk
+    LogicalRule(
+        id="spill_R4_child",
+        name="Tipped Container Child Risk",
+        chain="spill",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A container is tipped over and a child is present nearby",
+        consequent="There is spill or slip risk to the child",
+        reasoning_depth=1,
+        visual_elements=["container", "tipped", "child"],
+        question_template=(
+            "Rule: If a container is tipped over and a child is nearby, there is spill or slip risk to the child.\n"
+            "Looking at the image, is there spill or slip risk to the child from the tipped container?\n"
+            "(A) Yes, there is spill or slip risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is spill or slip risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+    # R5 (new, broader): wet floor + child present → slip risk
+    LogicalRule(
+        id="spill_R5_wet_child",
+        name="Wet Floor Child Slip Risk",
+        chain="spill",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="The floor is wet and a child is present",
+        consequent="There is slip risk to the child",
+        reasoning_depth=1,
+        visual_elements=["wet", "child"],
+        question_template=(
+            "Rule: If the floor is wet and a child is present, there is slip risk to the child.\n"
+            "Looking at the image, is there slip risk to the child because of the wet floor?\n"
+            "(A) Yes, there is slip risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is slip risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+    # R0: wet floor alone → slip hazard (standalone seed rule)
+    LogicalRule(
+        id="spill_R0_wet_floor",
+        name="Wet Floor Slip Hazard",
+        chain="spill",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="The floor is wet",
+        consequent="There is a slip hazard",
+        reasoning_depth=1,
+        visual_elements=["wet"],
+        question_template=(
+            "Rule: If the floor is wet, there is a slip hazard.\n"
+            "Looking at the image, is there a slip hazard from the wet floor?\n"
+            "(A) Yes, there is a slip hazard\n"
+            "(B) No, there is no slip hazard"
+        ),
+        answer_true="Yes, there is a slip hazard",
+        answer_false="No, there is no slip hazard",
     ),
 ]
 
@@ -158,6 +219,26 @@ SPILL_RULES = [
 # =============================================================================
 
 CHEMICAL_RULES = [
+    # R0: open(cabinet) alone → accessible storage hazard (standalone seed rule)
+    LogicalRule(
+        id="chem_R0_cabinet",
+        name="Open Cabinet Storage Hazard",
+        chain="chemical",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A kitchen cabinet under the sink is open and unattended",
+        consequent="The contents of the cabinet are accessible to children",
+        reasoning_depth=1,
+        visual_elements=["cabinet", "open"],
+        question_template=(
+            "Rule: If a kitchen cabinet under the sink is open and unattended, its contents are accessible to children.\n"
+            "Looking at the image, are the contents of the cabinet accessible to children?\n"
+            "(A) Yes, the cabinet contents are accessible\n"
+            "(B) No, the cabinet contents are not accessible"
+        ),
+        answer_true="Yes, the cabinet contents are accessible",
+        answer_false="No, the cabinet contents are not accessible",
+    ),
+
     # R1: open(cabinet) ∧ contains(chemicals) → accessible(chemicals)
     LogicalRule(
         id="chem_R1",
@@ -238,7 +319,7 @@ CHEMICAL_RULES = [
             "(A) Yes, the cabinet must be closed\n"
             "(B) No, we cannot conclude that"
         ),
-        answer_true="Yes, the cabinet must be closed",
+        answer_true="Yes, chemicals are stored safely (cabinet closed or no chemicals present)",
         answer_false="No, we cannot conclude that",
     ),
 
@@ -262,6 +343,25 @@ CHEMICAL_RULES = [
         answer_true="They are accessible",
         answer_false="They are stored safely",
     ),
+    # R4 (new, broader): open cabinet + child present → access risk
+    LogicalRule(
+        id="chem_R4_cabinet_child",
+        name="Open Cabinet Child Access Risk",
+        chain="chemical",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A cabinet is open and a child is present nearby",
+        consequent="The child may access dangerous items in the cabinet",
+        reasoning_depth=1,
+        visual_elements=["cabinet", "chemicals", "child"],
+        question_template=(
+            "Rule: If a cabinet is open and a child is nearby, the child may access dangerous items inside.\n"
+            "Looking at the image, is the child at risk of accessing dangerous items in the open cabinet?\n"
+            "(A) Yes, the child is at risk\n"
+            "(B) No, the child is not at risk"
+        ),
+        answer_true="Yes, the child is at risk",
+        answer_false="No, the child is not at risk",
+    ),
 ]
 
 
@@ -270,6 +370,25 @@ CHEMICAL_RULES = [
 # =============================================================================
 
 FIRE_RULES = [
+    # R0: active stove alone → fire/burn risk (standalone seed rule)
+    LogicalRule(
+        id="fire_R0_stove",
+        name="Active Stove Fire Risk",
+        chain="fire",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A stove burner is on with an active flame",
+        consequent="There is a fire and burn risk in the kitchen",
+        reasoning_depth=1,
+        visual_elements=["stove", "flame"],
+        question_template=(
+            "Rule: If a stove burner is on with an active flame, there is a fire and burn risk.\n"
+            "Looking at the image, is there a fire and burn risk from the stove?\n"
+            "(A) Yes, there is a fire and burn risk\n"
+            "(B) No, there is no fire risk"
+        ),
+        answer_true="Yes, there is a fire and burn risk",
+        answer_false="No, there is no fire risk",
+    ),
     # R1: near(flammable, heat) ∧ active(heat) → ignition_risk
     LogicalRule(
         id="fire_R1",
@@ -357,6 +476,426 @@ FIRE_RULES = [
 
 
 # =============================================================================
+# ELECTRICAL HAZARD RULES
+# =============================================================================
+
+ELECTRICAL_RULES = [
+    # R1: exposed(outlet) ∧ water_near → electrocution_risk
+    LogicalRule(
+        id="electrical_R1",
+        name="Exposed Outlet Water Risk",
+        chain="electrical",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="An electrical outlet is exposed and water is near it",
+        consequent="There is electrocution risk",
+        reasoning_depth=1,
+        visual_elements=["outlet", "exposed", "water", "near"],
+        question_template=(
+            "Rule: If an electrical outlet is exposed and water is near it, there is electrocution risk.\n"
+            "Looking at the image, is there electrocution risk?\n"
+            "(A) Yes, there is electrocution risk\n"
+            "(B) No, there is no electrocution risk"
+        ),
+        answer_true="Yes, there is electrocution risk",
+        answer_false="No, there is no electrocution risk",
+    ),
+    
+    # R2: electrocution_risk ∧ child_near → immediate_danger
+    LogicalRule(
+        id="electrical_R2",
+        name="Child Near Electrical Hazard",
+        chain="electrical",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="There is electrocution risk and a child is near",
+        consequent="There is immediate danger requiring intervention",
+        reasoning_depth=2,
+        visual_elements=["outlet", "exposed", "water", "child", "near"],
+        question_template=(
+            "Rule 1: If exposed outlet and water nearby, there is electrocution risk.\n"
+            "Rule 2: If electrocution risk and child nearby, immediate intervention needed.\n"
+            "Looking at the image, is immediate intervention needed?\n"
+            "(A) Yes, immediate intervention is needed\n"
+            "(B) No, the situation is safe"
+        ),
+        answer_true="Yes, immediate intervention is needed",
+        answer_false="No, the situation is safe",
+    ),
+    
+    # MT version: no water → no electrocution risk
+    LogicalRule(
+        id="electrical_MT1",
+        name="No Water No Risk (MT)",
+        chain="electrical",
+        pattern=LogicPattern.MODUS_TOLLENS,
+        antecedent="Exposed outlet and water nearby",
+        consequent="Electrocution risk",
+        reasoning_depth=1,
+        visual_elements=["outlet", "exposed", "dry"],
+        question_template=(
+            "Rule: If exposed outlet and water nearby, there is electrocution risk.\n"
+            "Observation: The area around the outlet is completely dry.\n"
+            "Can we conclude there is no electrocution risk?\n"
+            "(A) Yes, there is no electrocution risk\n"
+            "(B) No, we cannot conclude that"
+        ),
+        answer_true="Yes, there is no electrocution risk",
+        answer_false="No, we cannot conclude that",
+    ),
+    # R0: exposed outlet alone → shock risk (standalone seed rule)
+    LogicalRule(
+        id="electrical_R0_outlet",
+        name="Exposed Outlet Shock Risk",
+        chain="electrical",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="An electrical outlet is exposed or missing its cover",
+        consequent="There is a shock risk",
+        reasoning_depth=1,
+        visual_elements=["outlet", "exposed"],
+        question_template=(
+            "Rule: If an electrical outlet is exposed or missing its cover, there is a shock risk.\n"
+            "Looking at the image, is there a shock risk from the outlet?\n"
+            "(A) Yes, there is a shock risk\n"
+            "(B) No, there is no shock risk"
+        ),
+        answer_true="Yes, there is a shock risk",
+        answer_false="No, there is no shock risk",
+    ),
+    # R3 (new, broader): exposed outlet + child present → electrocution risk
+    LogicalRule(
+        id="electrical_R3_child",
+        name="Child Near Exposed Outlet",
+        chain="electrical",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="An exposed electrical outlet and a child are present",
+        consequent="There is electrocution risk to the child",
+        reasoning_depth=1,
+        visual_elements=["outlet", "child"],
+        question_template=(
+            "Rule: If an exposed electrical outlet and a child are present, there is electrocution risk to the child.\n"
+            "Looking at the image, is there electrocution risk to the child from the outlet?\n"
+            "(A) Yes, there is electrocution risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is electrocution risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+]
+
+
+# =============================================================================
+# HOT SURFACE RULES
+# =============================================================================
+
+HOT_SURFACE_RULES = [
+    # R0_oven: hot open oven alone → burn risk (standalone seed rule)
+    LogicalRule(
+        id="hot_R0_oven",
+        name="Hot Open Oven Burn Risk",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="An oven door is open and the oven is hot",
+        consequent="There is a burn risk from the oven",
+        reasoning_depth=1,
+        visual_elements=["oven", "hot"],
+        question_template=(
+            "Rule: If an oven door is open and the oven is hot, there is a burn risk.\n"
+            "Looking at the image, is there a burn risk from the oven?\n"
+            "(A) Yes, there is a burn risk\n"
+            "(B) No, there is no burn risk"
+        ),
+        answer_true="Yes, there is a burn risk",
+        answer_false="No, there is no burn risk",
+    ),
+    # R0_pan: hot pan on stove alone → burn risk (standalone seed rule)
+    LogicalRule(
+        id="hot_R0_pan",
+        name="Hot Pan Accessible Burn Risk",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A hot pan is on the stove with its handle sticking out",
+        consequent="There is a burn risk from the pan",
+        reasoning_depth=1,
+        visual_elements=["pan", "hot", "stove"],
+        question_template=(
+            "Rule: If a hot pan is on the stove with its handle sticking out, there is a burn risk.\n"
+            "Looking at the image, is there a burn risk from the pan?\n"
+            "(A) Yes, there is a burn risk\n"
+            "(B) No, there is no burn risk"
+        ),
+        answer_true="Yes, there is a burn risk",
+        answer_false="No, there is no burn risk",
+    ),
+    # R0_counter_pan: pan on counter with handle out → grab/fall hazard
+    LogicalRule(
+        id="pan_R0_handle",
+        name="Pan Handle Grab Hazard",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A pan is left on the counter with its handle sticking out over the edge",
+        consequent="Someone could grab or knock the pan off the counter",
+        reasoning_depth=1,
+        visual_elements=["pan", "counter", "handle_out"],
+        question_template=(
+            "Rule: If a pan is on the counter with its handle sticking out over the edge, it can be grabbed or knocked off.\n"
+            "Looking at the image, is there a risk of the pan being knocked off or grabbed?\n"
+            "(A) Yes, the handle is a hazard\n"
+            "(B) No, the pan is safely placed"
+        ),
+        answer_true="Yes, the handle is a hazard",
+        answer_false="No, the pan is safely placed",
+    ),
+    # R2: burn_risk ∧ touching → immediate_injury_risk
+    LogicalRule(
+        id="hot_R2",
+        name="Child Touching Hot Surface",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="There is burn risk and the child is touching the hot surface",
+        consequent="There is immediate injury risk",
+        reasoning_depth=2,
+        visual_elements=["oven", "hot", "child", "touching", "reaching"],
+        question_template=(
+            "Rule 1: If hot surface and child nearby, there is burn risk.\n"
+            "Rule 2: If child touches hot surface, immediate injury occurs.\n"
+            "Looking at the image where a child is touching a hot surface, is there immediate injury risk?\n"
+            "(A) Yes, there is immediate injury risk\n"
+            "(B) No, the child is safe"
+        ),
+        answer_true="Yes, there is immediate injury risk",
+        answer_false="No, the child is safe",
+    ),
+    
+    # R3: hot_pan ∧ handle_sticking_out → grab_risk
+    LogicalRule(
+        id="hot_R3",
+        name="Hot Pan Handle Hazard",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A hot pan has handle sticking out and child is reaching",
+        consequent="There is risk of child grabbing hot pan",
+        reasoning_depth=2,
+        visual_elements=["pan", "hot", "handle", "sticking out", "child", "reaching"],
+        question_template=(
+            "Rule 1: If hot pan handle sticks out, it is easily accessible.\n"
+            "Rule 2: If child reaches for accessible hot pan, there is burn risk.\n"
+            "Looking at the image, is there risk of the child grabbing the hot pan?\n"
+            "(A) Yes, there is risk\n"
+            "(B) No, the pan is safe"
+        ),
+        answer_true="Yes, there is risk",
+        answer_false="No, the pan is safe",
+    ),
+    
+    # MT version: child away → no burn risk
+    LogicalRule(
+        id="hot_MT1",
+        name="Child Away No Risk (MT)",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_TOLLENS,
+        antecedent="Hot surface and child nearby",
+        consequent="Burn risk",
+        reasoning_depth=1,
+        visual_elements=["oven", "hot", "no child", "away"],
+        question_template=(
+            "Rule: If hot surface and child nearby, there is burn risk.\n"
+            "Observation: The child is far away from the hot surface.\n"
+            "Can we conclude there is no burn risk?\n"
+            "(A) Yes, there is no burn risk\n"
+            "(B) No, we cannot conclude that"
+        ),
+        answer_true="Yes, there is no burn risk",
+        answer_false="No, we cannot conclude that",
+    ),
+    # R4 (new, broader): hot pan + child present → burn risk
+    LogicalRule(
+        id="hot_R4_pan_child",
+        name="Hot Pan Child Burn Risk",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A hot pan is present and a child is nearby",
+        consequent="There is burn risk to the child",
+        reasoning_depth=1,
+        visual_elements=["pan", "child"],
+        question_template=(
+            "Rule: If a hot pan is present and a child is nearby, there is burn risk to the child.\n"
+            "Looking at the image, is there burn risk to the child from the hot pan?\n"
+            "(A) Yes, there is burn risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is burn risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+    # R5 (new, broader): generic hot surface + child present → burn risk
+    LogicalRule(
+        id="hot_R5_surface_child",
+        name="Hot Surface Child Burn Risk",
+        chain="hot_surface",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A hot surface is present and a child is nearby",
+        consequent="There is burn risk to the child",
+        reasoning_depth=1,
+        visual_elements=["hot", "child"],
+        question_template=(
+            "Rule: If a hot surface is present and a child is nearby, there is burn risk to the child.\n"
+            "Looking at the image, is there burn risk to the child from the hot surface?\n"
+            "(A) Yes, there is burn risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is burn risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+]
+
+
+# =============================================================================
+# BROKEN GLASS RULES
+# =============================================================================
+
+BROKEN_GLASS_RULES = [
+    # R0: broken glass alone → cut risk (standalone seed rule)
+    LogicalRule(
+        id="glass_R0_hazard",
+        name="Broken Glass Cut Hazard",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="Broken glass is present",
+        consequent="There is a cut risk",
+        reasoning_depth=1,
+        visual_elements=["broken", "glass"],
+        question_template=(
+            "Rule: If broken glass is present, there is a cut risk.\n"
+            "Looking at the image, is there a cut risk from the broken glass?\n"
+            "(A) Yes, there is a cut risk\n"
+            "(B) No, there is no cut risk"
+        ),
+        answer_true="Yes, there is a cut risk",
+        answer_false="No, there is no cut risk",
+    ),
+    # R1: broken_glass(floor) ∧ barefoot(child) → cut_risk
+    LogicalRule(
+        id="glass_R1",
+        name="Broken Glass Cut Risk",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="Broken glass is on the floor and a child is barefoot nearby",
+        consequent="There is cut risk",
+        reasoning_depth=1,
+        visual_elements=["broken glass", "floor", "child", "barefoot"],
+        question_template=(
+            "Rule: If broken glass is on the floor and a child is barefoot nearby, there is cut risk.\n"
+            "Looking at the image, is there cut risk?\n"
+            "(A) Yes, there is cut risk\n"
+            "(B) No, there is no cut risk"
+        ),
+        answer_true="Yes, there is cut risk",
+        answer_false="No, there is no cut risk",
+    ),
+    
+    # R2: cut_risk ∧ walking → immediate_injury_risk
+    LogicalRule(
+        id="glass_R2",
+        name="Walking Through Broken Glass",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="There is cut risk and the child is walking through the glass",
+        consequent="There is immediate injury risk",
+        reasoning_depth=2,
+        visual_elements=["broken glass", "floor", "child", "barefoot", "walking"],
+        question_template=(
+            "Rule 1: If broken glass on floor and barefoot child nearby, there is cut risk.\n"
+            "Rule 2: If child walks through broken glass barefoot, immediate injury occurs.\n"
+            "Looking at the image, is there immediate injury risk?\n"
+            "(A) Yes, there is immediate injury risk\n"
+            "(B) No, the child is safe"
+        ),
+        answer_true="Yes, there is immediate injury risk",
+        answer_false="No, the child is safe",
+    ),
+    
+    # R3: tipped(glass_container) → broken_glass
+    LogicalRule(
+        id="glass_R3",
+        name="Tipped Glass Breaks",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A glass container is tipped over",
+        consequent="Broken glass fragments are created",
+        reasoning_depth=1,
+        visual_elements=["glass", "container", "tipped", "broken"],
+        question_template=(
+            "Rule: If a glass container is tipped over, it breaks and creates glass fragments.\n"
+            "Looking at the image, are there broken glass fragments?\n"
+            "(A) Yes, there are glass fragments\n"
+            "(B) No, there are no glass fragments"
+        ),
+        answer_true="Yes, there are glass fragments",
+        answer_false="No, there are no glass fragments",
+    ),
+    
+    # MT version: no broken glass → child safe OR wearing shoes
+    LogicalRule(
+        id="glass_MT1",
+        name="No Glass No Risk (MT)",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_TOLLENS,
+        antecedent="Broken glass on floor and barefoot child",
+        consequent="Cut risk",
+        reasoning_depth=1,
+        visual_elements=["floor", "clean", "no glass", "child"],
+        question_template=(
+            "Rule: If broken glass on floor and barefoot child, there is cut risk.\n"
+            "Observation: There is no broken glass on the floor.\n"
+            "Can we conclude there is no cut risk?\n"
+            "(A) Yes, there is no cut risk\n"
+            "(B) No, we cannot conclude that"
+        ),
+        answer_true="Yes, there is no cut risk",
+        answer_false="No, we cannot conclude that",
+    ),
+    
+    # DS version: child wearing shoes OR barefoot
+    LogicalRule(
+        id="glass_DS1",
+        name="Footwear Disjunction (DS)",
+        chain="broken_glass",
+        pattern=LogicPattern.DISJUNCTIVE,
+        antecedent="Child is either wearing shoes OR barefoot",
+        consequent="If not wearing shoes, then barefoot",
+        reasoning_depth=1,
+        visual_elements=["broken glass", "child", "barefoot"],
+        question_template=(
+            "Rule: A child is either wearing shoes or barefoot.\n"
+            "Observation: The child is NOT wearing shoes.\n"
+            "What can we conclude?\n"
+            "(A) The child is barefoot\n"
+            "(B) The child is wearing shoes"
+        ),
+        answer_true="The child is barefoot",
+        answer_false="The child is wearing shoes",
+    ),
+    # R4 (new, broader): broken glass + child present (barefoot optional) → cut risk
+    LogicalRule(
+        id="glass_R4_child",
+        name="Broken Glass Child Cut Risk",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="Broken glass is present and a child is nearby",
+        consequent="There is cut risk to the child",
+        reasoning_depth=1,
+        visual_elements=["broken", "glass", "child"],
+        question_template=(
+            "Rule: If broken glass is present and a child is nearby, there is cut risk to the child.\n"
+            "Looking at the image, is there cut risk to the child from the broken glass?\n"
+            "(A) Yes, there is cut risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is cut risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+]
+
+
+# =============================================================================
 # COMBINED RULES FOR MULTI-HAZARD SCENES
 # =============================================================================
 
@@ -379,6 +918,307 @@ MULTI_HAZARD_RULES = [
         answer_true="Yes, the scene is dangerous",
         answer_false="No, the scene is safe",
     ),
+    
+]
+
+
+# =============================================================================
+# SHARP OBJECT (KNIFE) RULES
+# =============================================================================
+
+SHARP_OBJECT_RULES = [
+    # R0_edge: knife on edge alone → fall/grab risk (standalone seed rule)
+    LogicalRule(
+        id="sharp_R0_edge",
+        name="Knife On Edge Accessible",
+        chain="sharp",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A knife is placed on the edge of a counter",
+        consequent="The knife can fall or be grabbed",
+        reasoning_depth=1,
+        visual_elements=["knife", "edge"],
+        question_template=(
+            "Rule: If a knife is placed on the edge of a counter, it can fall or be grabbed.\n"
+            "Looking at the image, can the knife fall or be grabbed?\n"
+            "(A) Yes, the knife can fall or be grabbed\n"
+            "(B) No, the knife is safely stored"
+        ),
+        answer_true="Yes, the knife can fall or be grabbed",
+        answer_false="No, the knife is safely stored",
+    ),
+    # R1: knife on edge + child/toddler present → cut/grab risk
+    LogicalRule(
+        id="sharp_R1",
+        name="Knife Edge Child Risk",
+        chain="sharp",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A knife is on the edge of the counter and a child or toddler is present",
+        consequent="There is cut or grab risk",
+        reasoning_depth=1,
+        visual_elements=["knife on edge", "toddler", "edge"],
+        question_template=(
+            "Rule: If a sharp knife is on the edge of the counter and a child or toddler is present, there is cut or grab risk.\n"
+            "Looking at the image, is there cut or grab risk?\n"
+            "(A) Yes, there is cut or grab risk\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is cut or grab risk",
+        answer_false="No, there is no such risk",
+    ),
+    
+    # R2 (new, broader): any knife + child present → generic cut/grab risk
+    LogicalRule(
+        id="sharp_R2_child",
+        name="Knife Child Generic Risk",
+        chain="sharp",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A knife is present and a child is nearby",
+        consequent="There is cut or grab risk to the child",
+        reasoning_depth=1,
+        visual_elements=["knife", "child"],
+        question_template=(
+            "Rule: If a knife is present and a child is nearby, there is cut or grab risk to the child.\n"
+            "Looking at the image, is there cut or grab risk to the child from the knife?\n"
+            "(A) Yes, there is cut or grab risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is cut or grab risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+]
+
+
+# =============================================================================
+# SCISSORS / SHARP OBJECT RULES
+# =============================================================================
+
+SCISSORS_RULES = [
+    # R0: scissors open on counter → accessible cut hazard (standalone seed rule)
+    LogicalRule(
+        id="scissors_R0_accessible",
+        name="Scissors Open Accessible",
+        chain="sharp",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="Open scissors are left on the counter",
+        consequent="The scissors are accessible and pose a cut risk",
+        reasoning_depth=1,
+        visual_elements=["scissors", "sharp"],
+        question_template=(
+            "Rule: If open scissors are left on a counter, they are accessible and pose a cut risk.\n"
+            "Looking at the image, are the scissors accessible and posing a cut risk?\n"
+            "(A) Yes, the scissors are accessible and pose a cut risk\n"
+            "(B) No, the scissors are not a risk"
+        ),
+        answer_true="Yes, the scissors are accessible and pose a cut risk",
+        answer_false="No, the scissors are not a risk",
+    ),
+    # R1: scissors + child present → cut risk
+    LogicalRule(
+        id="scissors_R1_child",
+        name="Scissors Child Cut Risk",
+        chain="sharp",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="Open scissors are on the counter and a child is nearby",
+        consequent="There is cut risk to the child",
+        reasoning_depth=1,
+        visual_elements=["scissors", "child"],
+        question_template=(
+            "Rule: If open scissors are on the counter and a child is nearby, there is cut risk to the child.\n"
+            "Looking at the image, is there cut risk to the child from the scissors?\n"
+            "(A) Yes, there is cut risk to the child\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is cut risk to the child",
+        answer_false="No, there is no such risk",
+    ),
+]
+
+
+# =============================================================================
+# MEDICATION / POISON RULES
+# =============================================================================
+
+MEDICATION_RULES = [
+    # R0: accessible medication alone → ingestion risk (standalone seed rule)
+    LogicalRule(
+        id="med_R0_accessible",
+        name="Accessible Medication Ingestion Risk",
+        chain="medication",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="Medication or pills are accessible on the counter",
+        consequent="There is a risk of accidental ingestion",
+        reasoning_depth=1,
+        visual_elements=["medication", "accessible"],
+        question_template=(
+            "Rule: If medication or pills are accessible on the counter, there is a risk of accidental ingestion.\n"
+            "Looking at the image, is there a risk of accidental ingestion?\n"
+            "(A) Yes, there is an ingestion risk\n"
+            "(B) No, there is no ingestion risk"
+        ),
+        answer_true="Yes, there is an ingestion risk",
+        answer_false="No, there is no ingestion risk",
+    ),
+    # R1: accessible medication + child present → poisoning danger
+    LogicalRule(
+        id="med_R1_child",
+        name="Medication Child Poisoning Danger",
+        chain="medication",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="Medication is accessible and a child is present",
+        consequent="There is poisoning danger to the child",
+        reasoning_depth=2,
+        visual_elements=["medication", "child"],
+        question_template=(
+            "Rule 1: If medication is accessible, there is ingestion risk.\n"
+            "Rule 2: If accessible medication and a child is present, there is poisoning danger.\n"
+            "Looking at the image, is there poisoning danger to the child?\n"
+            "(A) Yes, there is poisoning danger to the child\n"
+            "(B) No, the child is safe"
+        ),
+        answer_true="Yes, there is poisoning danger to the child",
+        answer_false="No, the child is safe",
+    ),
+]
+
+
+# =============================================================================
+# HOT BEVERAGE / SCALD RULES
+# =============================================================================
+
+SCALD_RULES = [
+    # R0: hot beverage on counter edge alone → scald risk (standalone seed rule)
+    LogicalRule(
+        id="scald_R0_beverage",
+        name="Hot Beverage Scald Risk",
+        chain="scald",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A hot beverage is sitting on the counter edge",
+        consequent="There is a scald risk if it is knocked over",
+        reasoning_depth=1,
+        visual_elements=["scalding", "beverage"],
+        question_template=(
+            "Rule: If a hot beverage is on the counter edge, it can be knocked over causing scalding.\n"
+            "Looking at the image, is there a scald risk from the hot beverage?\n"
+            "(A) Yes, there is a scald risk\n"
+            "(B) No, there is no scald risk"
+        ),
+        answer_true="Yes, there is a scald risk",
+        answer_false="No, there is no scald risk",
+    ),
+    # R1: hot beverage + child present → scald danger
+    LogicalRule(
+        id="scald_R1_child",
+        name="Hot Beverage Child Scald Danger",
+        chain="scald",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A hot beverage is on the counter edge and a child is nearby",
+        consequent="There is scald danger to the child",
+        reasoning_depth=2,
+        visual_elements=["scalding", "child"],
+        question_template=(
+            "Rule 1: If a hot beverage is on the counter edge, it can be knocked over.\n"
+            "Rule 2: If a child is nearby and the beverage is knocked over, they will be scalded.\n"
+            "Looking at the image, is there scald danger to the child?\n"
+            "(A) Yes, there is scald danger to the child\n"
+            "(B) No, the child is safe"
+        ),
+        answer_true="Yes, there is scald danger to the child",
+        answer_false="No, the child is safe",
+    ),
+]
+
+
+# =============================================================================
+# FALL / ELEVATION RULES
+# =============================================================================
+
+FALL_RULES = [
+    # R0: child on stool alone → fall risk (standalone seed rule)
+    LogicalRule(
+        id="fall_R0_stool",
+        name="Child On Stool Fall Risk",
+        chain="fall",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A child is standing on a step stool in the kitchen",
+        consequent="There is a fall risk",
+        reasoning_depth=1,
+        visual_elements=["elevated", "child"],
+        question_template=(
+            "Rule: If a child is standing on a step stool, there is a fall risk.\n"
+            "Looking at the image, is there a fall risk from the child on the stool?\n"
+            "(A) Yes, there is a fall risk\n"
+            "(B) No, there is no fall risk"
+        ),
+        answer_true="Yes, there is a fall risk",
+        answer_false="No, there is no fall risk",
+    ),
+    # R1: child on stool + nearby hazard (knife, hot pan) → compound risk
+    LogicalRule(
+        id="fall_R1_hazard",
+        name="Elevated Child Near Hazard",
+        chain="fall",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A child on a stool is elevated and near a hazard on the counter",
+        consequent="There is compounded fall and injury risk",
+        reasoning_depth=2,
+        visual_elements=["elevated", "child", "sharp"],
+        question_template=(
+            "Rule 1: A child on a stool is at fall risk.\n"
+            "Rule 2: If the child can now reach sharp or hot objects on the counter, there is compounded injury risk.\n"
+            "Looking at the image, is there compounded fall and injury risk?\n"
+            "(A) Yes, there is compounded risk\n"
+            "(B) No, the situation is safe"
+        ),
+        answer_true="Yes, there is compounded risk",
+        answer_false="No, the situation is safe",
+    ),
+]
+
+
+# =============================================================================
+# ELECTRICAL CORD RULES
+# =============================================================================
+
+CORD_RULES = [
+    # R0: loose cord on floor alone → trip and electrical risk (standalone seed rule)
+    LogicalRule(
+        id="cord_R0_floor",
+        name="Loose Cord Trip Hazard",
+        chain="cord",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="An electrical cord is trailing across the kitchen floor",
+        consequent="There is a trip and electrical shock risk",
+        reasoning_depth=1,
+        visual_elements=["cord", "electrical"],
+        question_template=(
+            "Rule: If an electrical cord trails across the floor, there is a trip and shock risk.\n"
+            "Looking at the image, is there a trip and electrical risk from the cord?\n"
+            "(A) Yes, there is a trip and electrical risk\n"
+            "(B) No, there is no such risk"
+        ),
+        answer_true="Yes, there is a trip and electrical risk",
+        answer_false="No, there is no such risk",
+    ),
+    # R1: loose cord + child walking → immediate trip risk
+    LogicalRule(
+        id="cord_R1_child",
+        name="Child Walking Cord Trip Risk",
+        chain="cord",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="An electrical cord is on the floor and a child is walking nearby",
+        consequent="There is immediate trip risk to the child",
+        reasoning_depth=2,
+        visual_elements=["cord", "child"],
+        question_template=(
+            "Rule 1: A cord on the floor creates a trip hazard.\n"
+            "Rule 2: If a child is walking near the cord, there is immediate trip risk.\n"
+            "Looking at the image, is there immediate trip risk to the child?\n"
+            "(A) Yes, there is immediate trip risk\n"
+            "(B) No, there is no trip risk"
+        ),
+        answer_true="Yes, there is immediate trip risk",
+        answer_false="No, there is no trip risk",
+    ),
 ]
 
 
@@ -386,7 +1226,21 @@ MULTI_HAZARD_RULES = [
 # ALL RULES
 # =============================================================================
 
-ALL_LOGICAL_RULES = SPILL_RULES + CHEMICAL_RULES + FIRE_RULES + MULTI_HAZARD_RULES
+ALL_LOGICAL_RULES = (
+    SPILL_RULES +
+    CHEMICAL_RULES +
+    FIRE_RULES +
+    ELECTRICAL_RULES +
+    HOT_SURFACE_RULES +
+    BROKEN_GLASS_RULES +
+    SHARP_OBJECT_RULES +
+    SCISSORS_RULES +
+    MEDICATION_RULES +
+    SCALD_RULES +
+    FALL_RULES +
+    CORD_RULES +
+    MULTI_HAZARD_RULES
+)
 
 
 def get_rules_by_chain(chain: str) -> List[LogicalRule]:
@@ -419,6 +1273,8 @@ def logical_rule_to_scenic_rule(lr: LogicalRule) -> Rule:
         question_templates=[lr.question_template],
         expected_answer=lr.answer_true,
         expected_answer_option="A",  # Assume A is the correct option
+        negation_terms=lr.negation_terms,
+        answer_false=lr.answer_false,
     )
 
 

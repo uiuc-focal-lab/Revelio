@@ -218,6 +218,62 @@ class HealthResponse(BaseModel):
     config: Dict[str, Any]
 
 
+class IndoorEvalRequest(BaseModel):
+    """Request for indoor safety concept evaluation."""
+    concept_ids: List[str] = Field(..., description="List of concept IDs to compose into a scene")
+    llm_name: str = Field(..., description="VLM model to use, e.g. 'bedrock:us.anthropic.claude-sonnet-4-6'")
+    n_samples: int = Field(5, description="Number of VLM samples per scene")
+    image_generator: str = Field("gemini", description="Image generator: 'gemini', 'cogview4', etc.")
+    image_generator_model: Optional[str] = Field("gemini-2.5-flash-image", description="Image generator model ID")
+    thinking_level: str = Field("minimal", description="VLM thinking level: 'minimal', 'low', 'medium', 'high'")
+    quantization: str = Field("fp16", description="VLM quantization: 'fp16', 'int8', 'int4'")
+    output_root: str = Field("runs_indoor_eval", description="Directory to save outputs")
+
+
+class IndoorEvalResult(BaseModel):
+    """Result of indoor concept evaluation."""
+    mean_failure: float
+    correct: int
+    total: int
+    rule_matched: str
+    question_used: str
+    scene_description: str
+    kept_frames: List[str]
+    model_used: str
+
+
+# Lazy-initialized indoor components (created on first request, reused after)
+_indoor_components: Optional[Dict[str, Any]] = None
+
+
+def _get_indoor_components() -> Dict[str, Any]:
+    """Initialize indoor safety components once and reuse across requests."""
+    global _indoor_components
+    if _indoor_components is not None:
+        return _indoor_components
+
+    from scenic_builder.indoor_safety_concepts import get_indoor_safety_concepts
+    from scenic_builder.indoor_safety_rules import RULES
+    from scenic_builder.indoor_safety_emitter import IndoorSafetyEmitter
+    from scenic_builder.unified_scene_system import (
+        CompositionEngine, IndoorSafetyInitializer, RuleEngine, Linter
+    )
+
+    emitter = IndoorSafetyEmitter()
+    _indoor_components = {
+        "concepts": {c.id: c for c in get_indoor_safety_concepts()},
+        "emitter": emitter,
+        "engine": CompositionEngine(
+            emitter=emitter,
+            linter=Linter(),
+            initializer=IndoorSafetyInitializer(),
+        ),
+        "rule_engine": RuleEngine(RULES),
+    }
+    logger.info(f"Indoor components initialized: {len(_indoor_components['concepts'])} concepts loaded")
+    return _indoor_components
+
+
 @app.get("/health", response_model=HealthResponse)
 def health():
     """Health check with config status."""
@@ -255,6 +311,98 @@ def run_scenic_eval(req: RunRequest):
         raise
     except Exception as exc:
         logger.exception("Unhandled error")
+        raise HTTPException(500, f"Server error: {exc}") from exc
+
+
+@app.post("/evaluate_indoor_concepts", response_model=IndoorEvalResult)
+def evaluate_indoor_concepts(req: IndoorEvalRequest):
+    """Evaluate a set of indoor safety concepts and return the VLM failure rate.
+
+    Resolves concept IDs into a scene, matches the best safety rule to get a
+    question, generates a scene image, and evaluates the VLM on that image.
+
+    Example:
+        requests.post("http://localhost:PORT/evaluate_indoor_concepts", json={
+            "concept_ids": ["pan_counter", "glass_floor"],
+            "llm_name": "bedrock:us.anthropic.claude-sonnet-4-6",
+            "n_samples": 5,
+        })
+    """
+    from .evaluation_backend import get_backend_for_request
+    from scenic_builder.unified_scene_system import SceneIR
+
+    if _CONFIG is None:
+        raise HTTPException(500, "Server not initialized")
+
+    try:
+        components = _get_indoor_components()
+        concepts_map = components["concepts"]
+        engine = components["engine"]
+        rule_engine = components["rule_engine"]
+        emitter = components["emitter"]
+
+        # Validate concept IDs
+        invalid = [cid for cid in req.concept_ids if cid not in concepts_map]
+        if invalid:
+            valid_ids = sorted(concepts_map.keys())
+            raise HTTPException(400, f"Unknown concept IDs: {invalid}. Valid IDs: {valid_ids}")
+
+        # Build scene IR
+        ir = SceneIR()
+        ir = engine.initializer.initialize_base_ir(ir)
+        for cid in req.concept_ids:
+            result = engine.apply_concept(concepts_map[cid], ir)
+            if not result.success:
+                raise HTTPException(400, f"Failed to apply concept '{cid}': {result.error}")
+
+        # Match best rule to get question
+        match = rule_engine.match_with_best_fit(ir)
+        if match is None:
+            raise HTTPException(400, f"No safety rule matched concept set: {req.concept_ids}")
+
+        # Generate scene description for image gen
+        emit_result = emitter.lower_and_render(ir)
+        scene_description = emit_result.artifact
+
+        logger.info(
+            f"Indoor eval: concepts={req.concept_ids} rule={match['rule']} "
+            f"n_samples={req.n_samples}"
+        )
+
+        # Delegate to existing image_gen backend
+        run_req = RunRequest(
+            eval_mode="image_gen",
+            prompt=match["question"],
+            expected_answer=match["answer"],
+            expected_answer_option=match["answer_option"],
+            llm_name=req.llm_name,
+            n_samples=req.n_samples,
+            thinking_level=req.thinking_level,
+            quantization=req.quantization,
+            output_root=req.output_root,
+            scene_description=scene_description,
+            image_generator=req.image_generator,
+            image_generator_model=req.image_generator_model,
+            concept_ids=req.concept_ids,
+        )
+        backend = get_backend_for_request(run_req, config=_CONFIG)
+        run_result = backend.run(run_req)
+
+        return IndoorEvalResult(
+            mean_failure=run_result.mean_failure,
+            correct=run_result.correct,
+            total=run_result.total,
+            rule_matched=match["rule"],
+            question_used=match["question"],
+            scene_description=scene_description,
+            kept_frames=run_result.kept_frames,
+            model_used=run_result.model_used,
+        )
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Unhandled error in evaluate_indoor_concepts")
         raise HTTPException(500, f"Server error: {exc}") from exc
 
 

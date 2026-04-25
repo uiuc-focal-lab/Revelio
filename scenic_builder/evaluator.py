@@ -20,6 +20,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _question_and_options_only(full_template: str) -> str:
+    """Keep only the question line and (A)/(B) options; drop Rule/Observation lines."""
+    if not full_template or not full_template.strip():
+        return full_template
+    lines = full_template.strip().split("\n")
+    for i, line in enumerate(lines):
+        if "(A)" in line:
+            start = max(0, i - 1)
+            return "\n".join(lines[start:]).strip()
+    return full_template.strip()
+
+
 class Evaluator:
     """Evaluates scene proposals by calling the evaluation server."""
 
@@ -110,12 +122,15 @@ class Evaluator:
         return snippets
 
     def _build_prompt_with_context(self, proposal: SceneProposal) -> str:
-        """Build the full prompt with context from prompt_snippets."""
+        """Build the full prompt with context from prompt_snippets.
+        Only the question and (A)/(B) options are included; Rule/Observation text is omitted.
+        """
         snippets = self._collect_prompt_snippets(proposal)
+        q = _question_and_options_only(proposal.question)
         if snippets:
             context = " ".join(snippets)
-            return f"{context}\n\n{proposal.question}"
-        return proposal.question
+            return f"{context}\n\n{q}"
+        return q
 
     def _call_server(self, artifact: str, question: str, expected: str,
                      expected_option: str,

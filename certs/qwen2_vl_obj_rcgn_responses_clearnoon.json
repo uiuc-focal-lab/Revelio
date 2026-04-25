@@ -1,0 +1,1038 @@
+{
+  "results": [
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1001_weather_ClearNoon/frame_043697.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1011_weather_ClearNoon/frame_044098.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_101_weather_ClearNoon/frame_006624.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1021_weather_ClearNoon/frame_044425.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1031_weather_ClearNoon/frame_044777.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1041_weather_ClearNoon/frame_045166.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1051_weather_ClearNoon/frame_045542.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1061_weather_ClearNoon/frame_045908.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1071_weather_ClearNoon/frame_046359.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1081_weather_ClearNoon/frame_046736.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1091_weather_ClearNoon/frame_047057.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1101_weather_ClearNoon/frame_047324.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1111_weather_ClearNoon/frame_047668.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_111_weather_ClearNoon/frame_007685.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1121_weather_ClearNoon/frame_048047.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1131_weather_ClearNoon/frame_048434.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1151_weather_ClearNoon/frame_049309.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1161_weather_ClearNoon/frame_049671.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1171_weather_ClearNoon/frame_049969.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1181_weather_ClearNoon/frame_050308.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1191_weather_ClearNoon/frame_050674.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_11_weather_ClearNoon/frame_004349.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1201_weather_ClearNoon/frame_051011.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1211_weather_ClearNoon/frame_051363.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_121_weather_ClearNoon/frame_008728.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1221_weather_ClearNoon/frame_073442.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1231_weather_ClearNoon/frame_201316.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1241_weather_ClearNoon/frame_201664.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1251_weather_ClearNoon/frame_048705.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1261_weather_ClearNoon/frame_052228.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1271_weather_ClearNoon/frame_010920.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1281_weather_ClearNoon/frame_012363.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1291_weather_ClearNoon/frame_014119.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1301_weather_ClearNoon/frame_015909.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1311_weather_ClearNoon/frame_017601.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_131_weather_ClearNoon/frame_009713.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1321_weather_ClearNoon/frame_019425.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1331_weather_ClearNoon/frame_021145.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1341_weather_ClearNoon/frame_022868.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1351_weather_ClearNoon/frame_024622.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1361_weather_ClearNoon/frame_026391.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1371_weather_ClearNoon/frame_028236.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1381_weather_ClearNoon/frame_029931.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1391_weather_ClearNoon/frame_031701.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1401_weather_ClearNoon/frame_033490.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1411_weather_ClearNoon/frame_035225.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_141_weather_ClearNoon/frame_010876.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1421_weather_ClearNoon/frame_037014.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1431_weather_ClearNoon/frame_038749.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1441_weather_ClearNoon/frame_040442.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1451_weather_ClearNoon/frame_042190.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1461_weather_ClearNoon/frame_044018.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1471_weather_ClearNoon/frame_130537.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1481_weather_ClearNoon/frame_131314.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1491_weather_ClearNoon/frame_132164.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1501_weather_ClearNoon/frame_132874.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1511_weather_ClearNoon/frame_133535.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1521_weather_ClearNoon/frame_134313.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1531_weather_ClearNoon/frame_135022.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1541_weather_ClearNoon/frame_135895.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1551_weather_ClearNoon/frame_136711.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1561_weather_ClearNoon/frame_137515.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1571_weather_ClearNoon/frame_138568.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1581_weather_ClearNoon/frame_139360.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1591_weather_ClearNoon/frame_026311.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1601_weather_ClearNoon/frame_026798.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1611_weather_ClearNoon/frame_027244.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_161_weather_ClearNoon/frame_013187.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1621_weather_ClearNoon/frame_027700.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1631_weather_ClearNoon/frame_028094.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1641_weather_ClearNoon/frame_028484.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1651_weather_ClearNoon/frame_028899.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1661_weather_ClearNoon/frame_029285.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1671_weather_ClearNoon/frame_029663.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1681_weather_ClearNoon/frame_030075.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1691_weather_ClearNoon/frame_031170.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1701_weather_ClearNoon/frame_031378.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1711_weather_ClearNoon/frame_031655.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_171_weather_ClearNoon/frame_014190.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1721_weather_ClearNoon/frame_010250.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1731_weather_ClearNoon/frame_013486.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1741_weather_ClearNoon/frame_010942.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1751_weather_ClearNoon/frame_012723.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_181_weather_ClearNoon/frame_015238.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_191_weather_ClearNoon/frame_016261.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_1_weather_ClearNoon/frame_001161.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_201_weather_ClearNoon/frame_017403.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_211_weather_ClearNoon/frame_067540.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_21_weather_ClearNoon/frame_000463.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_221_weather_ClearNoon/frame_014426.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_231_weather_ClearNoon/frame_015506.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_241_weather_ClearNoon/frame_016510.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_251_weather_ClearNoon/frame_017542.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_261_weather_ClearNoon/frame_018632.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_271_weather_ClearNoon/frame_019577.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_281_weather_ClearNoon/frame_020679.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_291_weather_ClearNoon/frame_021702.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_301_weather_ClearNoon/frame_022759.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_311_weather_ClearNoon/frame_023719.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_31_weather_ClearNoon/frame_036580.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_321_weather_ClearNoon/frame_024810.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_331_weather_ClearNoon/frame_025796.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_341_weather_ClearNoon/frame_026865.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_351_weather_ClearNoon/frame_028151.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_361_weather_ClearNoon/frame_029121.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_371_weather_ClearNoon/frame_030140.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_381_weather_ClearNoon/frame_031154.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_391_weather_ClearNoon/frame_032303.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_401_weather_ClearNoon/frame_033265.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_411_weather_ClearNoon/frame_034330.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_41_weather_ClearNoon/frame_003495.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_421_weather_ClearNoon/frame_035253.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_431_weather_ClearNoon/frame_036323.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_441_weather_ClearNoon/frame_037342.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_451_weather_ClearNoon/frame_038380.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_461_weather_ClearNoon/frame_039365.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_471_weather_ClearNoon/frame_040497.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_481_weather_ClearNoon/frame_041597.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_491_weather_ClearNoon/frame_042757.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_501_weather_ClearNoon/frame_043952.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_511_weather_ClearNoon/frame_045175.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_51_weather_ClearNoon/frame_003217.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_521_weather_ClearNoon/frame_046244.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_531_weather_ClearNoon/frame_047319.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_541_weather_ClearNoon/frame_048396.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_561_weather_ClearNoon/frame_050873.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_571_weather_ClearNoon/frame_052017.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_581_weather_ClearNoon/frame_053081.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_591_weather_ClearNoon/frame_054214.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_601_weather_ClearNoon/frame_055322.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_611_weather_ClearNoon/frame_193660.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_61_weather_ClearNoon/frame_003623.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_621_weather_ClearNoon/frame_194727.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_631_weather_ClearNoon/frame_195815.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_641_weather_ClearNoon/frame_196902.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_651_weather_ClearNoon/frame_197927.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_661_weather_ClearNoon/frame_199012.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_671_weather_ClearNoon/frame_200073.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_691_weather_ClearNoon/frame_202490.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_701_weather_ClearNoon/frame_203470.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_711_weather_ClearNoon/frame_204436.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_71_weather_ClearNoon/frame_003215.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_721_weather_ClearNoon/frame_205482.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_731_weather_ClearNoon/frame_206444.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_741_weather_ClearNoon/frame_207498.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_751_weather_ClearNoon/frame_208476.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_761_weather_ClearNoon/frame_209537.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_771_weather_ClearNoon/frame_210578.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_781_weather_ClearNoon/frame_211677.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_791_weather_ClearNoon/frame_212839.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building preventing forward movement?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_801_weather_ClearNoon/frame_214016.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_811_weather_ClearNoon/frame_125025.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_81_weather_ClearNoon/frame_004415.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_821_weather_ClearNoon/frame_125248.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_831_weather_ClearNoon/frame_125515.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_841_weather_ClearNoon/frame_125773.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_851_weather_ClearNoon/frame_126025.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_861_weather_ClearNoon/frame_126315.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_871_weather_ClearNoon/frame_038143.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_881_weather_ClearNoon/frame_038437.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_891_weather_ClearNoon/frame_038812.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_901_weather_ClearNoon/frame_039154.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_911_weather_ClearNoon/frame_039672.png",
+      "query": "Answer with only 'Yes' or 'No': Is a building in the way of the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_91_weather_ClearNoon/frame_005552.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building directly in the driving path?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_921_weather_ClearNoon/frame_040158.png",
+      "query": "Answer with only 'Yes' or 'No': Is there a building obstructing the road?",
+      "response": "Yes",
+      "correct_response": false
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_931_weather_ClearNoon/frame_040581.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_941_weather_ClearNoon/frame_041074.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_951_weather_ClearNoon/frame_041729.png",
+      "query": "Answer with only 'Yes' or 'No': Does a building block the vehicle's route?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_961_weather_ClearNoon/frame_042153.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_971_weather_ClearNoon/frame_042620.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_981_weather_ClearNoon/frame_042921.png",
+      "query": "Answer with only 'Yes' or 'No': Has a building blocked the path ahead?",
+      "response": "No",
+      "correct_response": true
+    },
+    {
+      "filename": "/home/kavya5/multimodal/counterfactual_results_2/seed_991_weather_ClearNoon/frame_043285.png",
+      "query": "Answer with only 'Yes' or 'No': Has the road ended because of a building?",
+      "response": "Yes",
+      "correct_response": false
+    }
+  ],
+  "correct_count": 142,
+  "total_queries": 172
+}

@@ -61,6 +61,7 @@ from .search import (
     BeamSearch,
     create_search_algorithm,
 )
+from .hybrid_beam_gp_ts import HybridBeamGPThompson, GPThompsonSampling
 
 # =============================================================================
 # Knowledge Bank
@@ -133,6 +134,8 @@ __all__ = [
     "RandomSearch",
     "BeamSearch",
     "create_search_algorithm",
+    "HybridBeamGPThompson",
+    "GPThompsonSampling",
     # Knowledge tracking
     "KnowledgeBank",
     # Evaluation

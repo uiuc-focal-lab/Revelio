@@ -123,9 +123,12 @@ def to_python_types(obj):
 # Configurable via environment variables for running parallel experiments
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "12345"))
 CARLA_PORT = int(os.environ.get("CARLA_PORT", "2000"))
+CARLA_NAME = os.environ.get("CARLA_NAME", "carla-sim")
 THINKING_LEVEL = os.environ.get("THINKING_LEVEL", "minimal")
 VLM_MODEL = os.environ.get("VLM_MODEL", "gemini:gemini-3-flash-preview")
 OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", f"runs_{THINKING_LEVEL}")
+# One eval request can run CARLA + many VLM samples; default above urllib's old 600s cap.
+EVAL_HTTP_TIMEOUT_SECONDS = float(os.environ.get("EVAL_HTTP_TIMEOUT_SECONDS", "3600"))
 
 SERVER_CONFIG = ServerConfig(
     endpoint=f"http://localhost:{SERVER_PORT}/run_scenic_eval",
@@ -133,7 +136,9 @@ SERVER_CONFIG = ServerConfig(
     llm_name=VLM_MODEL,
     thinking_level=THINKING_LEVEL,
     carla_rpc_port=CARLA_PORT,
+    carla_name=CARLA_NAME,
     output_root=OUTPUT_ROOT,
+    eval_http_timeout_seconds=EVAL_HTTP_TIMEOUT_SECONDS,
 )
 
 # Search config (Phase 1 + Phase 2)
@@ -232,6 +237,37 @@ def get_driving_concepts():
     ])
 
     return concepts
+
+
+def build_driving_hybrid_eval_stack():
+    """
+    Shared wiring for hybrid / GP driving tools (composition engine + configs).
+
+    Used by ``examples/run_gp_topk_phase2_verify.py`` and similar scripts so
+    concept catalog, rules, and engine match this experiment driver.
+    """
+    from scenic_builder.scenic_emitter import ScenicInitializer
+    from scenic_builder.unified_scene_system import CompositionEngine, Linter, RuleEngine
+
+    concepts = get_driving_concepts()
+    emitter = ScenicEmitter()
+    kb = KnowledgeBank()
+    rule_engine = RuleEngine(RULES_EXT)
+    engine = CompositionEngine(
+        emitter=emitter,
+        linter=Linter(),
+        rule_engine=rule_engine,
+        initializer=ScenicInitializer(),
+    )
+    return {
+        "concepts": concepts,
+        "emitter": emitter,
+        "knowledge_bank": kb,
+        "rule_engine": rule_engine,
+        "engine": engine,
+        "SEARCH_CONFIG": SEARCH_CONFIG,
+        "SERVER_CONFIG": SERVER_CONFIG,
+    }
 
 
 # =============================================================================

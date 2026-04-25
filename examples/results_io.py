@@ -181,6 +181,7 @@ def serialize_candidate(result: ProposalResult) -> Dict[str, Any]:
             "concept_ids": result.proposal.concept_ids,
             "question": result.proposal.question,
             "expected_answer": result.proposal.expected_answer,
+            "expected_answer_option": result.proposal.expected_answer_option,
             "rule_name": result.proposal.rule_name,
             "artifact": result.proposal.artifact,
         },
@@ -222,7 +223,7 @@ def deserialize_candidate(data: Dict[str, Any]) -> ProposalResult:
         concept_map={},  # Not needed for verification
         question=prop_data["question"],
         expected_answer=prop_data["expected_answer"],
-        expected_answer_option=prop_data["expected_answer_option"],
+        expected_answer_option=prop_data.get("expected_answer_option", "A"),
         rule_name=prop_data["rule_name"],
         artifact=prop_data.get("artifact"),
     )

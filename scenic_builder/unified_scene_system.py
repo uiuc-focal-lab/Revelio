@@ -1128,6 +1128,11 @@ class Rule:
     expected_answer: str
     expected_answer_option: str  # The letter option (A/B/C/D) for the expected answer
     evaluation_method: str = "answer-in-response"
+    # If any negation_term is present in scene_terms, the expected answer flips to answer_false.
+    # Used for MT rules whose premise is violated by a contradictory concept (e.g. spill_MT1
+    # assumes dry floor, but a tipped container negates that premise).
+    negation_terms: List[str] = field(default_factory=list)
+    answer_false: str = ""  # Answer when negation_terms are present
 
 
 class RuleSet:
@@ -1303,27 +1308,47 @@ class QueryEngine:
                 return True
 
             # Build set of all tags and attributes in scene
+            # Include attr keys as standalone terms so rules can match words like "near", "exposed", "hot"
+            # Exclude generic keys that would over-match (e.g. "state" would make spill_R1 match upright mugs)
+            _generic_attr_keys = frozenset({"state"})
             scene_terms = set()
             for e in ir.entities.values():
                 scene_terms.add(e.cls.lower())
                 scene_terms.update(t.lower() for t in e.tags)
                 if e.attrs:
                     for k, v in e.attrs.items():
+                        if k.lower() not in _generic_attr_keys:
+                            scene_terms.add(k.lower())
                         scene_terms.add(f"{k}:{v}".lower())
                         if isinstance(v, str):
                             scene_terms.add(v.lower())
 
-            # Check if at least one element keyword is present
-            # Elements are strings like "mug on side", "coffee spilling"
+            # Require ALL elements to have at least one keyword present in scene
             for elem in elements:
                 elem_words = elem.lower().split()
-                # If any word from element is in scene terms, consider it matched
-                if any(word in scene_terms for word in elem_words):
-                    return True
-
-            return False
+                if not any(word in scene_terms for word in elem_words):
+                    return False
+            return True
 
         return False
+
+    def get_scene_terms(self, ir: SceneIR) -> set[str]:
+        """Build vocabulary (cls, tags, attrs) from scene entities for rule matching.
+        Same logic as has_elements uses; used by RuleEngine.match_with_best_fit.
+        """
+        _generic_attr_keys = frozenset({"state"})
+        scene_terms = set()
+        for e in ir.entities.values():
+            scene_terms.add(e.cls.lower())
+            scene_terms.update(t.lower() for t in e.tags)
+            if e.attrs:
+                for k, v in e.attrs.items():
+                    if k.lower() not in _generic_attr_keys:
+                        scene_terms.add(k.lower())
+                    scene_terms.add(f"{k}:{v}".lower())
+                    if isinstance(v, str):
+                        scene_terms.add(v.lower())
+        return scene_terms
 
 
 class RuleEngine:
@@ -1361,6 +1386,89 @@ class RuleEngine:
                     }
                 )
         return matches
+
+    def match_with_best_fit(
+        self, ir: SceneIR
+    ) -> Optional[Dict[str, Any]]:
+        """Match rules: skip if no ALL match; else pick best-fit rule (ANY + rank by # matching elements).
+
+        Use this for the pipeline: scenes with no rule match are skipped; when there are
+        one or more matches, the rule with the highest element-fit score is chosen (middle ground).
+        """
+        all_matches = self.match(ir)
+        if not all_matches:
+            return None
+        all_match_names = {m["rule"] for m in all_matches}
+        scene_terms = self.qe.get_scene_terms(ir)
+        best_rule = None
+        best_score = -1
+        best_total = -1
+        for r in self.rules:
+            pre = r.preconditions[0] if r.preconditions else {}
+            elements = pre.get("params", {}).get("elements", [])
+            if not elements:
+                continue
+            # ANY: at least one element must match
+            any_hit = False
+            score = 0
+            for elem in elements:
+                elem_words = elem.lower().split()
+                hit = any(word in scene_terms for word in elem_words)
+                if hit:
+                    any_hit = True
+                    score += 1
+            if not any_hit:
+                continue
+            total = len(elements)
+            # Prefer rule that matched under ALL when score ties (more specific)
+            r_in_all = r.name in all_match_names
+            best_in_all = best_rule.name in all_match_names if best_rule else False
+            if score > best_score:
+                best_score = score
+                best_total = total
+                best_rule = r
+            elif score == best_score:
+                if r_in_all and not best_in_all:
+                    best_total = total
+                    best_rule = r
+                elif r_in_all == best_in_all and total > best_total:
+                    best_total = total
+                    best_rule = r
+        if best_rule is None:
+            # Indoor rules use params.elements on (typically first) preconditions for best-fit.
+            # Driving RULES_EXT never sets elements; match() can still return hits. In that case
+            # use the highest-priority match from match() order (first in list). If this ruleset
+            # uses element-based preconditions but scoring found no best_rule, keep None.
+            rules_use_elements = any(
+                bool((p.get("params") or {}).get("elements"))
+                for r in self.rules
+                for p in r.preconditions
+            )
+            if rules_use_elements:
+                return None
+            name_to_rule = {r.name: r for r in self.rules}
+            m0 = all_matches[0]
+            best_rule = name_to_rule.get(m0["rule"])
+            if best_rule is None:
+                return None
+
+        # Check if any negation term is present — if so, the rule's premise is violated
+        # and the expected answer flips (e.g. spill_MT1 assumes dry floor, but a tipped
+        # container means the floor IS wet, so "no spill" conclusion no longer holds).
+        answer = best_rule.expected_answer
+        answer_option = best_rule.expected_answer_option
+        if best_rule.negation_terms and best_rule.answer_false:
+            if any(term in scene_terms for term in best_rule.negation_terms):
+                answer = best_rule.answer_false
+                answer_option = "B"
+
+        return {
+            "rule": best_rule.name,
+            "question": best_rule.question_templates[0],
+            "answer": answer,
+            "answer_option": answer_option,
+            "evaluation_method": best_rule.evaluation_method,
+        }
 
     def _match_preconditions(
         self,
@@ -1567,10 +1675,19 @@ class CompositionEngine:
         # Phase 2: set relations
         for h, rel, heading in plan.get("setrels", []):
             eid = token_to_id[h.token]  # resolve handle
-            # resolve anchor if it's a handle
+            # resolve anchor: Handle -> token_to_id; string -> entity id (maybe from created_by)
             anchor = rel.anchor
             if isinstance(anchor, Handle):
                 anchor = token_to_id[anchor.token]
+            else:
+                anchor = str(anchor)
+                # Anchor may be a concept id (e.g. "mug_tipped"); entity id is auto-generated (e.g. "mug_1").
+                # Resolve by finding the entity that was created by that concept.
+                if anchor and anchor not in ir.entities:
+                    for eid_candidate, ent in ir.entities.items():
+                        if getattr(ent, "created_by", None) == anchor:
+                            anchor = eid_candidate
+                            break
             rel2 = RelSpec(
                 anchor=str(anchor), op=rel.op, frame=rel.frame, params=rel.params
             )
