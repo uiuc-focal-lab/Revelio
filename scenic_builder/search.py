@@ -1314,31 +1314,36 @@ class BeamSearch(SearchAlgorithm):
 
         logger.debug(f"  {action_desc} OK: probe rule={match['rule_name']}")
 
-        # Check if parent's anchor still applies
-        # Skip if anchor would be a duplicate (same question AND same answer as probe)
-        if parent_state.anchor_rule and self._anchor_still_applies(ir, parent_state.anchor_rule):
-            # Only create anchor if it differs from probe
-            anchor_is_duplicate = (
-                parent_state.anchor_question == match["question"] and
-                parent_state.anchor_answer == match["answer"]
-            )
-            if anchor_is_duplicate:
-                logger.debug(f"    Skipping duplicate anchor (same question+answer as probe)")
-            else:
-                anchor_proposal = self._create_proposal(
-                    ir=ir,
-                    concepts=new_concepts,
-                    applied_ids=applied_ids,
-                    question=parent_state.anchor_question,
-                    answer=parent_state.anchor_answer,
-                    answer_option=parent_state.anchor_answer_option,
-                    rule_name=parent_state.anchor_rule,
-                )
-                proposals.append(anchor_proposal)
-                scene_info["proposals"].append(anchor_proposal)
-                scene_info["is_anchor"].append(True)
-
-                logger.debug(f"    + anchor rule={parent_state.anchor_rule} still applies")
+        # ANCHOR EVALUATION DISABLED (2026-04-25):
+        #   Parent's anchor rule is stale whenever a higher-priority rule fires on the
+        #   child scene (e.g., parent=Red Light expected=B; child adds near collidable →
+        #   correct answer is now A, but anchor still asks B). Scoring against the stale
+        #   anchor penalises the VLM for correctly upgrading its response. Worst offender
+        #   is Default Continue (priority 999 catch-all), which always "still applies"
+        #   and always inverts the adversarial signal. Net: anchor eval is either wrong
+        #   or redundant with probe. Commented out; probe SFR is the meaningful signal.
+        # ThompsonSampling does not use anchor and is unaffected by this change.
+        # if parent_state.anchor_rule and self._anchor_still_applies(ir, parent_state.anchor_rule):
+        #     anchor_is_duplicate = (
+        #         parent_state.anchor_question == match["question"] and
+        #         parent_state.anchor_answer == match["answer"]
+        #     )
+        #     if anchor_is_duplicate:
+        #         logger.debug(f"    Skipping duplicate anchor (same question+answer as probe)")
+        #     else:
+        #         anchor_proposal = self._create_proposal(
+        #             ir=ir,
+        #             concepts=new_concepts,
+        #             applied_ids=applied_ids,
+        #             question=parent_state.anchor_question,
+        #             answer=parent_state.anchor_answer,
+        #             answer_option=parent_state.anchor_answer_option,
+        #             rule_name=parent_state.anchor_rule,
+        #         )
+        #         proposals.append(anchor_proposal)
+        #         scene_info["proposals"].append(anchor_proposal)
+        #         scene_info["is_anchor"].append(True)
+        #         logger.debug(f"    + anchor rule={parent_state.anchor_rule} still applies")
 
         # Track for result processing
         self._pending_scenes[state_hash] = scene_info
