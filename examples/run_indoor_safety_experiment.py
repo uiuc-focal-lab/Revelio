@@ -64,7 +64,6 @@ from scenic_builder.indoor_safety_concepts import (
     WetFloor,
     # Chemicals (chemical chain)
     OpenCabinet,
-    ChemicalBottles,
     ChildReachingChemicals,
     # Fire (fire chain)
     StoveWithFlame,
@@ -77,9 +76,8 @@ from scenic_builder.indoor_safety_concepts import (
     Agent,
     # Electrical hazards
     ExposedOutlet,
-    WaterNearElectricity,
     # Hot surfaces
-    HotOvenDoor,
+    HotMicrowave,
     HotPan,
     ChildNearHotSurface,
     # Broken glass
@@ -856,7 +854,13 @@ def main():
                         help="Disable checkpointing (not recommended for long runs)")
     parser.add_argument("--phase2-only", action="store_true",
                         help="Skip Phase 1, re-run Phase 2 fresh using candidates from --resume checkpoint dir")
+    parser.add_argument("--algo", type=str, default=None,
+                        help="Comma-separated list of algorithms to run (e.g. beam, random,beam). Overrides ALGORITHMS.")
     args = parser.parse_args()
+
+    if args.algo:
+        global ALGORITHMS
+        ALGORITHMS = [a.strip() for a in args.algo.split(",")]
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 

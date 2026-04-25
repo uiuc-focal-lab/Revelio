@@ -156,6 +156,9 @@ class RunRequest(BaseModel):
     concept_ids: Optional[List[str]] = Field(
         None, description="List of concept IDs for tracking/logging"
     )
+    algorithm: Optional[str] = Field(
+        None, description="Search algorithm that generated this request (beam, random, etc.)"
+    )
 
     # Output
     output_root: str = "runs"

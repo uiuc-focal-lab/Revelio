@@ -165,7 +165,6 @@ def parse_combined_response(
         vlm_letter = answer_match.group(1)
         expected_letter = expected_answer_option.upper()
         question_correct = vlm_letter == expected_letter
-
     # Parse STATEMENTS section
     statement_values = None
     if num_statements > 0:
@@ -384,6 +383,7 @@ class ImageGenBackend(EvaluationBackend):
         request_log.addHandler(file_handler)
 
         request_log.info(f"Request started: eval_mode={req.eval_mode}, n_samples={n_samples}")
+        request_log.info(f"Algorithm: {req.algorithm or 'unknown'}")
         request_log.info(f"Concepts: {req.concept_ids or []}")
         request_log.info(f"Image generator: {req.image_generator}")
         request_log.info(f"Output directory: {out_root}")
@@ -765,6 +765,7 @@ class ScenicBackend(EvaluationBackend):
         request_log.addHandler(file_handler)
 
         request_log.info(f"Request started: eval_mode={req.eval_mode}, n_samples={req.effective_n_samples}")
+        request_log.info(f"Algorithm: {req.algorithm or 'unknown'}")
         request_log.info(f"Concepts: {req.concept_ids or []}")
         request_log.info(f"Scenic path: {scenic_path}")
         request_log.info(f"Output directory: {out_root}")

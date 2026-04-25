@@ -114,6 +114,7 @@ class ExperimentRunner:
         self.search_config = search_config or SearchConfig()
         self.verification_config = verification_config or VerificationConfig()
         self.algorithm_name = algorithm
+        self.server_config.algorithm = algorithm  # propagate so it reaches server_request.log
         self.dry_run = dry_run
         self.checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir else None
 

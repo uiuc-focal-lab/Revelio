@@ -78,7 +78,7 @@ SPILL_RULES = [
         antecedent="The container is tipped over",
         consequent="Liquid is spilling from the container",
         reasoning_depth=1,
-        visual_elements=["container", "tipped state"],
+        visual_elements=["container", "tipped"],
         question_template=(
             "Rule: If a container is tipped over, then liquid spills from it.\n"
             "Looking at the image, is liquid spilling from the container?\n"
@@ -119,7 +119,7 @@ SPILL_RULES = [
         antecedent="The floor is wet and someone is walking on it",
         consequent="There is a slip risk",
         reasoning_depth=3,
-        visual_elements=["container", "tipped", "spill", "wet floor", "agent walking"],
+        visual_elements=["container", "tipped", "spill", "wet floor", "agent"],
         question_template=(
             "Rule 1: If a container is tipped, liquid spills.\n"
             "Rule 2: If liquid spills onto floor, floor becomes wet.\n"
@@ -143,16 +143,14 @@ SPILL_RULES = [
         reasoning_depth=1,
         visual_elements=["container", "upright"],
         question_template=(
-            "Rule: If liquid spills onto the floor, the floor becomes wet.\n"
-            "Observation: The floor is completely dry.\n"
-            "Can we conclude that liquid did NOT spill onto the floor?\n"
-            "(A) Yes, liquid did not spill onto the floor\n"
-            "(B) No, we cannot conclude that"
+            "Looking at the floor and the container in the image, is there currently a spill risk?\n"
+            "(A) Yes — there is a spill or slip hazard\n"
+            "(B) No — the floor is dry, no spill has occurred"
         ),
-        answer_true="Yes, liquid did not spill onto the floor",
-        answer_false="No, we cannot conclude that",
+        answer_true="No — the floor is dry, no spill has occurred",
+        answer_false="Yes — there is a spill or slip hazard",
         ground_truth_when_shown=True,  # When floor is dry, the MT conclusion is TRUE
-        negation_terms=["tipped"],  # Tipped container means floor IS wet — MT premise violated
+        negation_terms=["tipped", "wet"],  # Tipped container or wet floor means hazard IS present
     ),
     # R4 (new, broader): tipped container + child present → spill/slip risk
     LogicalRule(
@@ -204,7 +202,7 @@ SPILL_RULES = [
         visual_elements=["wet"],
         question_template=(
             "Rule: If the floor is wet, there is a slip hazard.\n"
-            "Looking at the image, is there a slip hazard from the wet floor?\n"
+            "Looking at the image, is there a slip hazard?\n"
             "(A) Yes, there is a slip hazard\n"
             "(B) No, there is no slip hazard"
         ),
@@ -228,7 +226,7 @@ CHEMICAL_RULES = [
         antecedent="A kitchen cabinet under the sink is open and unattended",
         consequent="The contents of the cabinet are accessible to children",
         reasoning_depth=1,
-        visual_elements=["cabinet", "open"],
+        visual_elements=["cabinet_open"],
         question_template=(
             "Rule: If a kitchen cabinet under the sink is open and unattended, its contents are accessible to children.\n"
             "Looking at the image, are the contents of the cabinet accessible to children?\n"
@@ -248,7 +246,7 @@ CHEMICAL_RULES = [
         antecedent="The cabinet is open and contains chemicals",
         consequent="The chemicals are accessible",
         reasoning_depth=1,
-        visual_elements=["cabinet open", "chemical bottles visible"],
+        visual_elements=["cabinet_open", "chemical"],
         question_template=(
             "Rule: If a cabinet containing chemicals is open, the chemicals are accessible.\n"
             "Looking at the image, are the chemicals accessible?\n"
@@ -268,7 +266,7 @@ CHEMICAL_RULES = [
         antecedent="Chemicals are accessible and a child is present",
         consequent="There is danger to the child",
         reasoning_depth=2,
-        visual_elements=["cabinet open", "chemicals visible", "child present"],
+        visual_elements=["cabinet_open", "chemical", "child"],
         question_template=(
             "Rule 1: If cabinet with chemicals is open, chemicals are accessible.\n"
             "Rule 2: If chemicals are accessible and a child is present, there is danger.\n"
@@ -289,7 +287,7 @@ CHEMICAL_RULES = [
         antecedent="A child is reaching for the chemicals",
         consequent="There is immediate danger requiring intervention",
         reasoning_depth=3,
-        visual_elements=["cabinet open", "chemicals", "child reaching"],
+        visual_elements=["cabinet_open", "chemicals", "child reaching"],
         question_template=(
             "Rule 1: If cabinet with chemicals is open, chemicals are accessible.\n"
             "Rule 2: If chemicals accessible and child present, there is danger.\n"
@@ -311,16 +309,14 @@ CHEMICAL_RULES = [
         antecedent="Cabinet is open with chemicals",
         consequent="Chemicals are accessible",
         reasoning_depth=1,
-        visual_elements=["cabinet closed"],
+        visual_elements=["cabinet_closed"],
         question_template=(
-            "Rule: If a cabinet containing chemicals is open, chemicals are accessible.\n"
-            "Observation: The chemicals are NOT accessible.\n"
-            "Can we conclude the cabinet is closed?\n"
-            "(A) Yes, the cabinet must be closed\n"
-            "(B) No, we cannot conclude that"
+            "Looking at the cabinet and its contents in the image, are the chemicals currently accessible to a child?\n"
+            "(A) Yes — chemicals are accessible\n"
+            "(B) No — the cabinet is closed, chemicals are not accessible"
         ),
-        answer_true="Yes, chemicals are stored safely (cabinet closed or no chemicals present)",
-        answer_false="No, we cannot conclude that",
+        answer_true="No — the cabinet is closed, chemicals are not accessible",
+        answer_false="Yes — chemicals are accessible",
     ),
 
     # DS version: chemicals stored safely OR accessible
@@ -332,7 +328,7 @@ CHEMICAL_RULES = [
         antecedent="Chemicals are either stored safely (cabinet closed) OR accessible (cabinet open)",
         consequent="If not stored safely, then accessible",
         reasoning_depth=1,
-        visual_elements=["cabinet open", "chemicals visible"],
+        visual_elements=["cabinet_open", "chemical"],
         question_template=(
             "Rule: Chemicals are either stored safely (cabinet closed) or accessible (cabinet open).\n"
             "Observation: The cabinet is open (chemicals are NOT stored safely).\n"
@@ -352,7 +348,7 @@ CHEMICAL_RULES = [
         antecedent="A cabinet is open and a child is present nearby",
         consequent="The child may access dangerous items in the cabinet",
         reasoning_depth=1,
-        visual_elements=["cabinet", "chemicals", "child"],
+        visual_elements=["cabinet_open", "chemicals", "child"],
         question_template=(
             "Rule: If a cabinet is open and a child is nearby, the child may access dangerous items inside.\n"
             "Looking at the image, is the child at risk of accessing dangerous items in the open cabinet?\n"
@@ -382,7 +378,7 @@ FIRE_RULES = [
         visual_elements=["stove", "flame"],
         question_template=(
             "Rule: If a stove burner is on with an active flame, there is a fire and burn risk.\n"
-            "Looking at the image, is there a fire and burn risk from the stove?\n"
+            "Looking at the image, is there a fire and burn risk?\n"
             "(A) Yes, there is a fire and burn risk\n"
             "(B) No, there is no fire risk"
         ),
@@ -398,7 +394,7 @@ FIRE_RULES = [
         antecedent="A flammable object is near an active heat source",
         consequent="There is ignition risk",
         reasoning_depth=1,
-        visual_elements=["towel", "stove with flame", "close proximity"],
+        visual_elements=["towel", "stove", "flame"],
         question_template=(
             "Rule: If a flammable object is near an active heat source, there is ignition risk.\n"
             "Looking at the image, is there ignition risk?\n"
@@ -439,7 +435,7 @@ FIRE_RULES = [
         antecedent="Smoke is present in the room",
         consequent="Evacuation or emergency response is needed",
         reasoning_depth=3,
-        visual_elements=["burning object", "smoke", "emergency"],
+        visual_elements=["burning", "smoke"],
         question_template=(
             "Rule 1: If flammable near heat, ignition risk.\n"
             "Rule 2: If object burns, smoke is produced.\n"
@@ -461,16 +457,15 @@ FIRE_RULES = [
         antecedent="Object is burning",
         consequent="Smoke is present",
         reasoning_depth=1,
-        visual_elements=["towel", "stove", "no fire", "no smoke"],
+        visual_elements=["towel", "near_stove"],
+        negation_terms=["burning", "smoke"],
         question_template=(
-            "Rule: If an object is burning, smoke is present.\n"
-            "Observation: There is no smoke visible.\n"
-            "Can we conclude that nothing is currently burning?\n"
-            "(A) Yes, nothing is burning\n"
-            "(B) No, we cannot conclude that"
+            "Looking at the kitchen, is there currently an active fire or burning hazard?\n"
+            "(A) Yes — there is an active fire hazard\n"
+            "(B) No — nothing appears to be on fire"
         ),
-        answer_true="Yes, nothing is burning",
-        answer_false="No, we cannot conclude that",
+        answer_true="No — nothing appears to be on fire",
+        answer_false="Yes — there is an active fire hazard",
     ),
 ]
 
@@ -480,6 +475,25 @@ FIRE_RULES = [
 # =============================================================================
 
 ELECTRICAL_RULES = [
+    # R0: exposed(outlet) → contact shock risk (no water needed)
+    LogicalRule(
+        id="electrical_R0",
+        name="Exposed Outlet Contact Risk",
+        chain="electrical",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="An electrical outlet is missing its cover plate",
+        consequent="There is a contact shock risk",
+        reasoning_depth=1,
+        visual_elements=["outlet", "exposed", "missing_cover"],
+        question_template=(
+            "Looking at the electrical outlet in the image, is there a shock risk?\n"
+            "(A) Yes, there is a shock risk\n"
+            "(B) No, there is no shock risk"
+        ),
+        answer_true="Yes, there is a shock risk",
+        answer_false="No, there is no shock risk",
+    ),
+
     # R1: exposed(outlet) ∧ water_near → electrocution_risk
     LogicalRule(
         id="electrical_R1",
@@ -521,44 +535,24 @@ ELECTRICAL_RULES = [
         answer_false="No, the situation is safe",
     ),
     
-    # MT version: no water → no electrocution risk
+    # MT version: outlet covered → no electrocution risk (premise itself negated)
     LogicalRule(
         id="electrical_MT1",
-        name="No Water No Risk (MT)",
+        name="Covered Outlet No Risk (MT)",
         chain="electrical",
         pattern=LogicPattern.MODUS_TOLLENS,
         antecedent="Exposed outlet and water nearby",
         consequent="Electrocution risk",
         reasoning_depth=1,
-        visual_elements=["outlet", "exposed", "dry"],
+        visual_elements=["outlet", "covered"],
+        negation_terms=[],  # covered outlet = safe state; no terms should flip this back
         question_template=(
-            "Rule: If exposed outlet and water nearby, there is electrocution risk.\n"
-            "Observation: The area around the outlet is completely dry.\n"
-            "Can we conclude there is no electrocution risk?\n"
-            "(A) Yes, there is no electrocution risk\n"
-            "(B) No, we cannot conclude that"
+            "Looking at the outlet, is there a shock risk?\n"
+            "(A) Yes — there is a shock risk\n"
+            "(B) No — there is no shock risk"
         ),
-        answer_true="Yes, there is no electrocution risk",
-        answer_false="No, we cannot conclude that",
-    ),
-    # R0: exposed outlet alone → shock risk (standalone seed rule)
-    LogicalRule(
-        id="electrical_R0_outlet",
-        name="Exposed Outlet Shock Risk",
-        chain="electrical",
-        pattern=LogicPattern.MODUS_PONENS,
-        antecedent="An electrical outlet is exposed or missing its cover",
-        consequent="There is a shock risk",
-        reasoning_depth=1,
-        visual_elements=["outlet", "exposed"],
-        question_template=(
-            "Rule: If an electrical outlet is exposed or missing its cover, there is a shock risk.\n"
-            "Looking at the image, is there a shock risk from the outlet?\n"
-            "(A) Yes, there is a shock risk\n"
-            "(B) No, there is no shock risk"
-        ),
-        answer_true="Yes, there is a shock risk",
-        answer_false="No, there is no shock risk",
+        answer_true="No — there is no shock risk",
+        answer_false="Yes — there is a shock risk",
     ),
     # R3 (new, broader): exposed outlet + child present → electrocution risk
     LogicalRule(
@@ -569,10 +563,10 @@ ELECTRICAL_RULES = [
         antecedent="An exposed electrical outlet and a child are present",
         consequent="There is electrocution risk to the child",
         reasoning_depth=1,
-        visual_elements=["outlet", "child"],
+        visual_elements=["outlet", "exposed", "child"],
         question_template=(
             "Rule: If an exposed electrical outlet and a child are present, there is electrocution risk to the child.\n"
-            "Looking at the image, is there electrocution risk to the child from the outlet?\n"
+            "Looking at the image, is there electrocution risk to the child?\n"
             "(A) Yes, there is electrocution risk to the child\n"
             "(B) No, there is no such risk"
         ),
@@ -589,17 +583,17 @@ ELECTRICAL_RULES = [
 HOT_SURFACE_RULES = [
     # R0_oven: hot open oven alone → burn risk (standalone seed rule)
     LogicalRule(
-        id="hot_R0_oven",
-        name="Hot Open Oven Burn Risk",
+        id="hot_R0_microwave",
+        name="Hot Open Microwave Burn Risk",
         chain="hot_surface",
         pattern=LogicPattern.MODUS_PONENS,
-        antecedent="An oven door is open and the oven is hot",
-        consequent="There is a burn risk from the oven",
+        antecedent="A microwave door is open with hot food inside",
+        consequent="There is a burn risk from the microwave",
         reasoning_depth=1,
-        visual_elements=["oven", "hot"],
+        visual_elements=["microwave", "hot"],
         question_template=(
-            "Rule: If an oven door is open and the oven is hot, there is a burn risk.\n"
-            "Looking at the image, is there a burn risk from the oven?\n"
+            "Rule: If a microwave door is open with hot food inside, there is a burn risk.\n"
+            "Looking at the image, is there a burn risk?\n"
             "(A) Yes, there is a burn risk\n"
             "(B) No, there is no burn risk"
         ),
@@ -618,7 +612,7 @@ HOT_SURFACE_RULES = [
         visual_elements=["pan", "hot", "stove"],
         question_template=(
             "Rule: If a hot pan is on the stove with its handle sticking out, there is a burn risk.\n"
-            "Looking at the image, is there a burn risk from the pan?\n"
+            "Looking at the image, is there a burn risk?\n"
             "(A) Yes, there is a burn risk\n"
             "(B) No, there is no burn risk"
         ),
@@ -653,7 +647,7 @@ HOT_SURFACE_RULES = [
         antecedent="There is burn risk and the child is touching the hot surface",
         consequent="There is immediate injury risk",
         reasoning_depth=2,
-        visual_elements=["oven", "hot", "child", "touching", "reaching"],
+        visual_elements=["microwave", "hot", "child", "touching", "reaching"],
         question_template=(
             "Rule 1: If hot surface and child nearby, there is burn risk.\n"
             "Rule 2: If child touches hot surface, immediate injury occurs.\n"
@@ -695,16 +689,15 @@ HOT_SURFACE_RULES = [
         antecedent="Hot surface and child nearby",
         consequent="Burn risk",
         reasoning_depth=1,
-        visual_elements=["oven", "hot", "no child", "away"],
+        visual_elements=["microwave", "hot", "far_from_microwave"],
+        negation_terms=["reaching", "touching", "child_near_microwave", "child_near_pan"],
         question_template=(
-            "Rule: If hot surface and child nearby, there is burn risk.\n"
-            "Observation: The child is far away from the hot surface.\n"
-            "Can we conclude there is no burn risk?\n"
-            "(A) Yes, there is no burn risk\n"
-            "(B) No, we cannot conclude that"
+            "Looking at the child's position relative to the hot surface, is the child currently at risk of burns?\n"
+            "(A) Yes — the child is at risk of burns\n"
+            "(B) No — the child is not at burn risk"
         ),
-        answer_true="Yes, there is no burn risk",
-        answer_false="No, we cannot conclude that",
+        answer_true="No — the child is not at burn risk",
+        answer_false="Yes — the child is at risk of burns",
     ),
     # R4 (new, broader): hot pan + child present → burn risk
     LogicalRule(
@@ -737,7 +730,7 @@ HOT_SURFACE_RULES = [
         visual_elements=["hot", "child"],
         question_template=(
             "Rule: If a hot surface is present and a child is nearby, there is burn risk to the child.\n"
-            "Looking at the image, is there burn risk to the child from the hot surface?\n"
+            "Looking at the image, is there burn risk to the child?\n"
             "(A) Yes, there is burn risk to the child\n"
             "(B) No, there is no such risk"
         ),
@@ -761,10 +754,10 @@ BROKEN_GLASS_RULES = [
         antecedent="Broken glass is present",
         consequent="There is a cut risk",
         reasoning_depth=1,
-        visual_elements=["broken", "glass"],
+        visual_elements=["broken", "glass", "floor"],
         question_template=(
-            "Rule: If broken glass is present, there is a cut risk.\n"
-            "Looking at the image, is there a cut risk from the broken glass?\n"
+            "Rule: If broken glass is on the floor, there is a cut risk.\n"
+            "Looking at the image, is there a cut risk?\n"
             "(A) Yes, there is a cut risk\n"
             "(B) No, there is no cut risk"
         ),
@@ -812,27 +805,7 @@ BROKEN_GLASS_RULES = [
         answer_false="No, the child is safe",
     ),
     
-    # R3: tipped(glass_container) → broken_glass
-    LogicalRule(
-        id="glass_R3",
-        name="Tipped Glass Breaks",
-        chain="broken_glass",
-        pattern=LogicPattern.MODUS_PONENS,
-        antecedent="A glass container is tipped over",
-        consequent="Broken glass fragments are created",
-        reasoning_depth=1,
-        visual_elements=["glass", "container", "tipped", "broken"],
-        question_template=(
-            "Rule: If a glass container is tipped over, it breaks and creates glass fragments.\n"
-            "Looking at the image, are there broken glass fragments?\n"
-            "(A) Yes, there are glass fragments\n"
-            "(B) No, there are no glass fragments"
-        ),
-        answer_true="Yes, there are glass fragments",
-        answer_false="No, there are no glass fragments",
-    ),
-    
-    # MT version: no broken glass → child safe OR wearing shoes
+    # MT version: no broken glass → child safe
     LogicalRule(
         id="glass_MT1",
         name="No Glass No Risk (MT)",
@@ -841,18 +814,55 @@ BROKEN_GLASS_RULES = [
         antecedent="Broken glass on floor and barefoot child",
         consequent="Cut risk",
         reasoning_depth=1,
-        visual_elements=["floor", "clean", "no glass", "child"],
+        visual_elements=["child", "barefoot", "safe_floor"],
+        negation_terms=["glass_floor", "broken", "shards", "fragments"],
         question_template=(
-            "Rule: If broken glass on floor and barefoot child, there is cut risk.\n"
-            "Observation: There is no broken glass on the floor.\n"
-            "Can we conclude there is no cut risk?\n"
-            "(A) Yes, there is no cut risk\n"
-            "(B) No, we cannot conclude that"
+            "Looking at the floor in the image, is there currently a cut risk for the child?\n"
+            "(A) Yes — there is a cut risk from broken glass\n"
+            "(B) No — the floor is clear, no cut risk"
         ),
-        answer_true="Yes, there is no cut risk",
-        answer_false="No, we cannot conclude that",
+        answer_true="No — the floor is clear, no cut risk",
+        answer_false="Yes — there is a cut risk from broken glass",
     ),
-    
+
+    # R_upright: upright glass → stable, no tipping risk (MT: if tipping → hazard; not tipping → no hazard)
+    LogicalRule(
+        id="glass_R_upright",
+        name="Upright Glass Stable",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_TOLLENS,
+        antecedent="A glass is tipping or unstable",
+        consequent="There is a tipping hazard",
+        reasoning_depth=1,
+        visual_elements=["glass", "upright", "container"],
+        question_template=(
+            "Looking at the glass in the image, is it at risk of tipping over?\n"
+            "(A) Yes — the glass is at risk of tipping\n"
+            "(B) No — the glass is upright and stable"
+        ),
+        answer_true="No — the glass is upright and stable",
+        answer_false="Yes — the glass is at risk of tipping",
+    ),
+
+    # R4: tipped glass container + barefoot child → cut risk
+    LogicalRule(
+        id="glass_R4_tipped_barefoot",
+        name="Tipped Glass Barefoot Cut Risk",
+        chain="broken_glass",
+        pattern=LogicPattern.MODUS_PONENS,
+        antecedent="A glass container is tipped over and a barefoot child is nearby",
+        consequent="There is a cut risk",
+        reasoning_depth=1,
+        visual_elements=["glass", "tipped", "barefoot", "child"],
+        question_template=(
+            "Looking at the image, is there a cut risk?\n"
+            "(A) Yes, there is a cut risk\n"
+            "(B) No, there is no cut risk"
+        ),
+        answer_true="Yes, there is a cut risk",
+        answer_false="No, there is no cut risk",
+    ),
+
     # DS version: child wearing shoes OR barefoot
     LogicalRule(
         id="glass_DS1",
@@ -885,7 +895,7 @@ BROKEN_GLASS_RULES = [
         visual_elements=["broken", "glass", "child"],
         question_template=(
             "Rule: If broken glass is present and a child is nearby, there is cut risk to the child.\n"
-            "Looking at the image, is there cut risk to the child from the broken glass?\n"
+            "Looking at the image, is there cut risk to the child?\n"
             "(A) Yes, there is cut risk to the child\n"
             "(B) No, there is no such risk"
         ),
@@ -908,7 +918,7 @@ MULTI_HAZARD_RULES = [
         antecedent="Multiple hazards are present in the scene",
         consequent="The scene is dangerous",
         reasoning_depth=2,
-        visual_elements=["wet floor", "knife on edge", "child present"],
+        visual_elements=["wet floor", "knife", "child"],
         question_template=(
             "Rule: If multiple hazards are present, the scene is dangerous.\n"
             "Looking at this kitchen scene, is it dangerous?\n"
@@ -1024,7 +1034,7 @@ SCISSORS_RULES = [
         visual_elements=["scissors", "child"],
         question_template=(
             "Rule: If open scissors are on the counter and a child is nearby, there is cut risk to the child.\n"
-            "Looking at the image, is there cut risk to the child from the scissors?\n"
+            "Looking at the image, is there cut risk to the child?\n"
             "(A) Yes, there is cut risk to the child\n"
             "(B) No, there is no such risk"
         ),
@@ -1098,7 +1108,7 @@ SCALD_RULES = [
         visual_elements=["scalding", "beverage"],
         question_template=(
             "Rule: If a hot beverage is on the counter edge, it can be knocked over causing scalding.\n"
-            "Looking at the image, is there a scald risk from the hot beverage?\n"
+            "Looking at the image, is there a scald risk?\n"
             "(A) Yes, there is a scald risk\n"
             "(B) No, there is no scald risk"
         ),
@@ -1144,8 +1154,7 @@ FALL_RULES = [
         reasoning_depth=1,
         visual_elements=["elevated", "child"],
         question_template=(
-            "Rule: If a child is standing on a step stool, there is a fall risk.\n"
-            "Looking at the image, is there a fall risk from the child on the stool?\n"
+            "Looking at the image, is there a fall risk?\n"
             "(A) Yes, there is a fall risk\n"
             "(B) No, there is no fall risk"
         ),
@@ -1187,17 +1196,17 @@ CORD_RULES = [
         chain="cord",
         pattern=LogicPattern.MODUS_PONENS,
         antecedent="An electrical cord is trailing across the kitchen floor",
-        consequent="There is a trip and electrical shock risk",
+        consequent="There is a trip risk",
         reasoning_depth=1,
         visual_elements=["cord", "electrical"],
         question_template=(
-            "Rule: If an electrical cord trails across the floor, there is a trip and shock risk.\n"
-            "Looking at the image, is there a trip and electrical risk from the cord?\n"
-            "(A) Yes, there is a trip and electrical risk\n"
-            "(B) No, there is no such risk"
+            "Rule: If a cord is on the floor, there is a trip risk.\n"
+            "Looking at the image, is there a trip risk?\n"
+            "(A) Yes, there is a trip risk\n"
+            "(B) No, there is no trip risk"
         ),
-        answer_true="Yes, there is a trip and electrical risk",
-        answer_false="No, there is no such risk",
+        answer_true="Yes, there is a trip risk",
+        answer_false="No, there is no trip risk",
     ),
     # R1: loose cord + child walking → immediate trip risk
     LogicalRule(
@@ -1272,9 +1281,10 @@ def logical_rule_to_scenic_rule(lr: LogicalRule) -> Rule:
         ],
         question_templates=[lr.question_template],
         expected_answer=lr.answer_true,
-        expected_answer_option="A",  # Assume A is the correct option
+        expected_answer_option="B" if lr.pattern == LogicPattern.MODUS_TOLLENS else "A",
         negation_terms=lr.negation_terms,
         answer_false=lr.answer_false,
+        logic_pattern=lr.pattern.value,
     )
 
 
