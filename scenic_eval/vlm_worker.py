@@ -3,14 +3,14 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
-from .vlm import VLMManager
+from .vlm import UnifiedVLM
 from .utils import evaluate_response
 
 logger = logging.getLogger("vlm_worker")
 
 
 def run_vlm_worker(in_queue, out_queue):
-    manager = VLMManager()
+    manager = UnifiedVLM()
     while True:
         message: Dict[str, Any] = in_queue.get()
         cmd = message.get("cmd")

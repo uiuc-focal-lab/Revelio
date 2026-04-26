@@ -1133,6 +1133,7 @@ class Rule:
     # assumes dry floor, but a tipped container negates that premise).
     negation_terms: List[str] = field(default_factory=list)
     answer_false: str = ""  # Answer when negation_terms are present
+    logic_pattern: str = "MP"  # "MP", "MT", or "DS" — used for MP-over-MT priority
 
 
 class RuleSet:
@@ -1323,10 +1324,12 @@ class QueryEngine:
                         if isinstance(v, str):
                             scene_terms.add(v.lower())
 
-            # Require ALL elements to have at least one keyword present in scene
+            # Require ALL elements to match. Multi-word elements (e.g. "cabinet open")
+            # require ALL their words to be present (AND semantics), so "cabinet open"
+            # only matches a scene that has both "cabinet" and "open" in scope.
             for elem in elements:
                 elem_words = elem.lower().split()
-                if not any(word in scene_terms for word in elem_words):
+                if not all(word in scene_terms for word in elem_words):
                     return False
             return True
 
@@ -1400,40 +1403,47 @@ class RuleEngine:
             return None
         all_match_names = {m["rule"] for m in all_matches}
         scene_terms = self.qe.get_scene_terms(ir)
-        best_rule = None
-        best_score = -1
-        best_total = -1
+
+        # Score every rule that has at least one element hit
+        scored = []  # (score, total, r_in_all, is_mp, r)
         for r in self.rules:
             pre = r.preconditions[0] if r.preconditions else {}
             elements = pre.get("params", {}).get("elements", [])
             if not elements:
                 continue
-            # ANY: at least one element must match
             any_hit = False
             score = 0
             for elem in elements:
                 elem_words = elem.lower().split()
-                hit = any(word in scene_terms for word in elem_words)
-                if hit:
+                if any(word in scene_terms for word in elem_words):
                     any_hit = True
                     score += 1
             if not any_hit:
                 continue
-            total = len(elements)
-            # Prefer rule that matched under ALL when score ties (more specific)
             r_in_all = r.name in all_match_names
-            best_in_all = best_rule.name in all_match_names if best_rule else False
+            is_mp = getattr(r, "logic_pattern", "MP") in ("MP", "DS")
+            scored.append((score, len(elements), r_in_all, is_mp, r))
+
+        if not scored:
+            return None
+
+        # MP/DS rules beat MT rules, but only when they passed AND-semantics (r_in_all).
+        # If any MP/DS rule is in all_matches, restrict candidates to those MP/DS rules only.
+        mp_in_all = any(s[2] and s[3] for s in scored)  # r_in_all AND is_mp
+        candidates = [s for s in scored if s[2] and s[3]] if mp_in_all else scored
+
+        best_rule = None
+        best_score = -1
+        best_total = -1
+        best_in_all = False
+        for score, total, r_in_all, is_mp, r in candidates:
             if score > best_score:
-                best_score = score
-                best_total = total
-                best_rule = r
+                best_score, best_total, best_in_all, best_rule = score, total, r_in_all, r
             elif score == best_score:
                 if r_in_all and not best_in_all:
-                    best_total = total
-                    best_rule = r
+                    best_total, best_in_all, best_rule = total, r_in_all, r
                 elif r_in_all == best_in_all and total > best_total:
-                    best_total = total
-                    best_rule = r
+                    best_total, best_rule = total, r
         if best_rule is None:
             # Indoor rules use params.elements on (typically first) preconditions for best-fit.
             # Driving RULES_EXT never sets elements; match() can still return hits. In that case
@@ -1460,7 +1470,7 @@ class RuleEngine:
         if best_rule.negation_terms and best_rule.answer_false:
             if any(term in scene_terms for term in best_rule.negation_terms):
                 answer = best_rule.answer_false
-                answer_option = "B"
+                answer_option = "B" if answer_option == "A" else "A"
 
         return {
             "rule": best_rule.name,
@@ -1618,6 +1628,11 @@ class CompositionEngine:
         builder = IRBuilder(concept.id)
         plan = concept.instantiate(ir, builder)
         self._realize_plan(ir, concept.id, plan)
+
+        # Store prompt_snippets in ir.metadata so the emitter can use them directly
+        if hasattr(concept, "prompt_snippets"):
+            snippets = ir.metadata.setdefault("prompt_snippets", [])
+            snippets.extend(concept.prompt_snippets())
 
         # Run linter to check for errors
         lint_errors: List[LintIssue] = []

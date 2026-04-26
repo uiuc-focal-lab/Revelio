@@ -153,6 +153,7 @@ class Evaluator:
             "scene_description": artifact,
             "concept_statements": concept_statements or None,
             "concept_ids": concept_ids,
+            "algorithm": self.server_config.algorithm,
         }
 
         if backend == "image_generator":
