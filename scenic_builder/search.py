@@ -61,25 +61,6 @@ def _is_modifier_concept(concept: "Concept") -> bool:
 
 logger = logging.getLogger(__name__)
 
-# DEBUG: dedicated file handler so beam-init details always land somewhere
-# inspectable, regardless of root logger config. Set BEAM_DEBUG_LOG=/path
-# to override; default is /tmp/beam_debug.log which gets truncated per
-# process (see "mode='w'"). Remove this block after debugging is done.
-import os as _os
-_BEAM_DEBUG_LOG = _os.environ.get("BEAM_DEBUG_LOG", "/tmp/beam_debug.log")
-try:
-    _fh = logging.FileHandler(_BEAM_DEBUG_LOG, mode="w")
-    _fh.setLevel(logging.DEBUG)
-    _fh.setFormatter(logging.Formatter(
-        "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
-    ))
-    logger.addHandler(_fh)
-    logger.setLevel(logging.DEBUG)
-    logger.propagate = True
-    logger.info(f"[search.py] beam debug log → {_BEAM_DEBUG_LOG}")
-except Exception as _e:
-    print(f"[search.py] could not attach debug file handler: {_e}")
-
 
 class SearchAlgorithm(ABC):
     """
@@ -520,9 +501,6 @@ class SearchAlgorithm(ABC):
         fail_reasons = []
         modifier_counts: Dict[str, int] = {}  # Track modifier instance counts
 
-        cids_in = [c.id for c in concepts]
-        logger.debug(f"  _build_scene: trying concepts={cids_in}")
-
         for concept in concepts:
             result = engine.apply_concept(concept, ir, run_linter=True)
             if result.success:
@@ -534,23 +512,17 @@ class SearchAlgorithm(ABC):
                     applied_ids.append(instance_id)
                 else:
                     applied_ids.append(concept.id)
-                logger.debug(f"    APPLIED {concept.id}")
             elif result.precondition_failed:
                 fail_reasons.append(f"precondition failed")
-                logger.debug(f"    PRECOND FAIL {concept.id}")
             else:
                 # Linter error
                 errors = result.lint_errors[:2] if result.lint_errors else ["unknown"]
                 fail_reasons.append(f"linter: {errors}")
-                logger.debug(f"    LINTER FAIL {concept.id}: {errors}")
 
         if not applied_ids:
             reason = fail_reasons[0] if fail_reasons else "no concepts applied"
-            logger.debug(f"  _build_scene FAILED: {reason}")
             return None, [], reason
 
-        ent_ids = list(ir.entities.keys())
-        logger.debug(f"  _build_scene OK: applied={applied_ids}, entities={ent_ids}")
         return ir, applied_ids, ""
 
     def _match_rule(
@@ -563,18 +535,9 @@ class SearchAlgorithm(ABC):
         No ALL match -> skip (return None). At least one ALL match -> use middle ground:
         pick the rule with highest element-fit score (ANY + best-fit).
         """
-        # DEBUG: verbose match tracing — remove after debugging.
-        all_matches = self.rule_engine.match(ir)
-        ent_summary = [f"{e.id}({e.cls},sp={e.attrs.get('spawn_location','?')})"
-                       for e in ir.entities.values()]
-        logger.debug(f"  _match_rule: entities={ent_summary}")
-        logger.debug(f"  _match_rule: match() returned {len(all_matches)} rule(s): "
-                     f"{[m['rule'] for m in all_matches]}")
         match = self.rule_engine.match_with_best_fit(ir)
         if match is None:
-            logger.debug(f"  _match_rule: match_with_best_fit returned None")
             return None
-        logger.debug(f"  _match_rule: chose rule={match['rule']}")
         return {
             "question": match["question"],
             "answer": match["answer"],
@@ -737,12 +700,6 @@ class BeamSearch(SearchAlgorithm):
         if self.is_done():
             raise StopIteration("Max iterations reached")
 
-        logger.info(
-            f"BeamSearch.propose() generation={self.generation} "
-            f"scenes_evaluated={self.scenes_evaluated} beam_size={len(self.beam)} "
-            f"catalog_size={len(concept_catalog)}"
-        )
-
         # Store catalog for action selection
         self._concept_catalog = concept_catalog
 
@@ -752,8 +709,6 @@ class BeamSearch(SearchAlgorithm):
 
         # First iteration: initialize beam
         if self.generation == 0:
-            logger.info(f"BeamSearch: gen=0 → calling _init_beam with {len(concept_catalog)} concepts")
-            logger.info(f"BeamSearch: catalog = {[c.id for c in concept_catalog]}")
             return self._init_beam(concept_catalog, engine)
 
         # Check depth limit
