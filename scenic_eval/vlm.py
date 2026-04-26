@@ -663,6 +663,12 @@ def _is_llama_vision(name: str) -> bool:
     return "llama" in n and ("vision" in n or "11b-vision" in n or "90b-vision" in n)
 
 
+def _is_glm4v(name: str) -> bool:
+    """Check for GLM-4V multimodal models."""
+    n = name.lower()
+    return "glm-4" in n and "v" in n
+
+
 class VLMManager:
     def __init__(self):
         self.current_name: Optional[str] = None
@@ -724,6 +730,9 @@ class VLMManager:
 
         elif _is_llama_vision(model_id):
             self._load_llama_vision(model_id, dev, quant_config, dtype)
+
+        elif _is_glm4v(model_id):
+            self._load_glm4v(model_id, dev, quant_config, dtype)
 
         else:
             # Try default loading method
@@ -850,6 +859,30 @@ class VLMManager:
         self.tokenizer = self.processor.tokenizer
         logger.info(f"Loaded Llama Vision model: {model_id}")
 
+    def _load_glm4v(self, model_id: str, dev: str, quant_config, dtype):
+        """Load GLM-4V model."""
+        from transformers import Glm4vForConditionalGeneration, AutoProcessor
+
+        model_kwargs = {"device_map": {"": dev}, "trust_remote_code": True}
+        if quant_config:
+            model_kwargs["quantization_config"] = quant_config
+        elif dtype:
+            model_kwargs["torch_dtype"] = dtype
+
+        # Follow model-card guidance: use AutoProcessor for GLM-4.6V.
+        self.model = Glm4vForConditionalGeneration.from_pretrained(model_id, **model_kwargs)
+        self.processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+        self.tokenizer = getattr(self.processor, "tokenizer", None)
+        # Some transformers builds leave top-level rope_scaling unset while
+        # GLM attention expects it; mirror from text_config when available.
+        if getattr(self.model.config, "rope_scaling", None) is None:
+            text_cfg = getattr(self.model.config, "text_config", None)
+            text_rope = getattr(text_cfg, "rope_scaling", None) if text_cfg is not None else None
+            if text_rope is not None:
+                self.model.config.rope_scaling = text_rope
+                logger.info("Patched GLM-4V rope_scaling from text_config: %s", text_rope)
+        logger.info(f"Loaded GLM-4V model: {model_id}")
+
     def _load_default(self, model_id: str, dev: str, quant_config, dtype):
         """Try default loading method for unknown models."""
         logger.warning(f"Unknown model type '{model_id}', trying default AutoModel loading")
@@ -873,7 +906,7 @@ class VLMManager:
             logger.error(f"Failed to load model {model_id} with default method: {exc}")
             raise ValueError(
                 f"Failed to load model '{model_id}'. Supported models: LLaVA, Phi-3 Vision, "
-                f"Gemma 3, Qwen2.5-VL, Qwen3-VL. Error: {exc}"
+                f"Gemma 3, Qwen2.5-VL, Qwen3-VL, GLM-4V. Error: {exc}"
             ) from exc
 
     @torch.inference_mode()
@@ -918,6 +951,9 @@ class VLMManager:
 
         if _is_llama_vision(self.current_name):
             return self._infer_llama_vision(prompt, image, gen_kwargs)
+
+        if _is_glm4v(self.current_name):
+            return self._infer_glm4v(prompt, image, gen_kwargs)
 
         # Try default inference for unknown models
         return self._infer_default(prompt, image, gen_kwargs)
@@ -1070,6 +1106,39 @@ class VLMManager:
         return self.processor.batch_decode(
             generated_ids, skip_special_tokens=True
         )[0].strip()
+
+    def _infer_glm4v(self, prompt: str, image, gen_kwargs: dict) -> str:
+        """Inference for GLM-4V models."""
+        if self.processor is None:
+            raise RuntimeError("GLM-4V processor not initialised")
+
+        # Follow HF model-card path for GLM-4.6V (chat template -> generate -> decode suffix).
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": image},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ]
+
+        inputs = self.processor.apply_chat_template(
+            messages,
+            tokenize=True,
+            add_generation_prompt=True,
+            return_dict=True,
+            return_tensors="pt",
+        ).to(self.current_device)
+        inputs.pop("token_type_ids", None)
+
+        out = self.model.generate(**inputs, **gen_kwargs)
+        generated_ids = out[0][inputs["input_ids"].shape[1]:]
+        if hasattr(self.processor, "decode"):
+            text = self.processor.decode(generated_ids, skip_special_tokens=False)
+        else:
+            text = self.tokenizer.decode(generated_ids, skip_special_tokens=False)
+        return text.strip()
 
     def _infer_default(self, prompt: str, image, gen_kwargs: dict) -> str:
         """Default inference for unknown models."""
