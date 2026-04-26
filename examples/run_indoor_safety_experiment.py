@@ -122,6 +122,7 @@ def to_python_types(obj):
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "12346"))
 THINKING_LEVEL = os.environ.get("THINKING_LEVEL", "minimal")
 OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", f"runs_indoor_{THINKING_LEVEL}")
+MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "128"))
 
 # VLM model: use VLM_MODEL or DEFAULT_VLM_MODEL if set (e.g. server default), else Qwen3-VL-4B
 # Pipeline supports Qwen3-VL in vlm.py (_is_qwen3_vl, _load_qwen3_vl, _infer_qwen3_vl)
@@ -134,6 +135,7 @@ SERVER_CONFIG = ServerConfig(
     image_generator_model="gemini-2.5-flash-image",  # Use Gemini Flash 2.5 for image generation
     llm_name=DEFAULT_LLM,
     thinking_level=THINKING_LEVEL,
+    max_new_tokens=MAX_NEW_TOKENS,
     output_root=OUTPUT_ROOT,
 )
 

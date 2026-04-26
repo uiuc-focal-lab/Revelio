@@ -635,10 +635,8 @@ class TestFailureEntryParseError:
         assert result.all_parse_errors == False
         assert result.mean_failure == 0.0  # VLM got it right
 
-    def test_old_failure_entry_without_parse_error_is_bug(self):
-        """Demonstrates the bug: failure entries WITHOUT parse_error field
-        would be treated as genuine VLM failures. This is what we fixed."""
-        # Simulate OLD behavior (no parse_error field in failure entry)
+    def test_failure_entry_infer_parse_error_from_status(self):
+        """Infrastructure failures expose ``status``; treat as parse_error even if flag omitted."""
         response = {
             "details": [{
                 "seed": 42,
@@ -646,15 +644,25 @@ class TestFailureEntryParseError:
                 "error": "crash",
                 "raw_response": "",
                 "kept_frame": None,
-                # NO parse_error field — old buggy behavior
             }]
         }
         result = self._aggregate(response)
-        # Without parse_error field, d.get("parse_error", False) returns False
-        # so all_parse_errors = any([False]) = False
-        # and the crash gets counted as correct=False (genuine VLM failure)
-        assert result.all_parse_errors == False  # Bug: should be True
-        assert result.mean_failure == 1.0  # Bug: crash counted as 100% failure
+        assert result.all_parse_errors is True
+        assert result.mean_failure == 0.0
+
+    def test_sample_details_fallback_when_details_empty(self):
+        """Some responses only populate ``sample_details``."""
+        response = {
+            "details": [],
+            "sample_details": [
+                {"seed": 1, "correct": True, "parse_error": False, "model_response": "ok"},
+                {"seed": 2, "correct": False, "parse_error": False, "model_response": "bad"},
+            ],
+        }
+        result = self._aggregate(response)
+        assert result.all_parse_errors is False
+        assert result.n_samples == 2
+        assert abs(result.mean_failure - 0.5) < 0.01
 
 
 # =============================================================================

@@ -149,6 +149,7 @@ class Evaluator:
             "llm_name": self.server_config.llm_name,
             "quantization": self.server_config.vlm_quantization,
             "thinking_level": self.server_config.thinking_level,
+            "max_new_tokens": int(self.server_config.max_new_tokens),
             "output_root": self.server_config.output_root,
             "scene_description": artifact,
             "concept_statements": concept_statements or None,
@@ -163,6 +164,7 @@ class Evaluator:
         elif backend == "carla":
             payload["carla_rpc_port"] = self.server_config.carla_rpc_port
             payload["carla_image"] = self.server_config.carla_image
+            payload["carla_name"] = self.server_config.carla_name
 
         req = urllib_request.Request(
             self.server_config.endpoint,
@@ -172,8 +174,9 @@ class Evaluator:
         )
 
         server_start = time.time()
+        timeout = float(getattr(self.server_config, "eval_http_timeout_seconds", 600.0))
         try:
-            with urllib_request.urlopen(req, timeout=600.0) as resp:
+            with urllib_request.urlopen(req, timeout=timeout) as resp:
                 result = json.loads(resp.read().decode("utf-8") or "{}")
                 server_time = time.time() - server_start
                 logger.info(f"[SERVER] request complete: time={server_time:.1f}s, n_samples={n_samples}")
@@ -187,14 +190,51 @@ class Evaluator:
             logger.error(f"[SERVER] URL error after {server_time:.1f}s: {e.reason}")
             raise RuntimeError(f"Server unreachable: {e.reason}")
 
+    # Backend failure rows use these ``status`` values (see scenic_eval/evaluation_backend.py).
+    # ``scenic_timeout`` can appear on otherwise successful VLM rows — do not treat as infra-only.
+    _INFRA_FAILURE_STATUSES = frozenset(
+        {"scenic_crash", "scenic_error", "vlm_error", "no_frame"}
+    )
+
+    @classmethod
+    def _detail_parse_error(cls, d: Dict[str, Any]) -> bool:
+        """True if this row is an infra / parse failure, not a scored VLM answer."""
+        if d.get("parse_error"):
+            return True
+        st = d.get("status")
+        if st in cls._INFRA_FAILURE_STATUSES:
+            return True
+        return False
+
+    @staticmethod
+    def _detail_rows_from_response(response: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Prefer ``details``; fall back to ``sample_details`` (RunResult JSON from some clients)."""
+        rows = response.get("details")
+        if rows:
+            return list(rows)
+        alt = response.get("sample_details") or []
+        out: List[Dict[str, Any]] = []
+        for sd in alt:
+            if not isinstance(sd, dict):
+                continue
+            out.append({
+                "seed": sd.get("seed"),
+                "response_contains_expected": sd.get("correct"),
+                "parse_error": sd.get("parse_error", False),
+                "raw_response": sd.get("model_response", sd.get("raw_response", "")),
+                "kept_frame": sd.get("frame_path", sd.get("kept_frame")),
+                "status": sd.get("status"),
+            })
+        return out
+
     def _aggregate_results(self, proposal: SceneProposal, response: Dict[str, Any]) -> ProposalResult:
         """Aggregate server response into ProposalResult."""
         sample_results = []
-        for d in response.get("details", []):
+        for d in self._detail_rows_from_response(response):
             sample_results.append(SampleResult(
                 correct=d.get("response_contains_expected", d.get("correct", False)),
                 vlm_response=d.get("raw_response", d.get("model_response", "")),
-                parse_error=d.get("parse_error", False),
+                parse_error=self._detail_parse_error(d),
                 seed=d.get("seed"),
                 frame_path=d.get("kept_frame", d.get("frame_path")),
             ))

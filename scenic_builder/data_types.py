@@ -242,6 +242,7 @@ class ServerConfig:
     llm_name: str = "hf:google/gemma-3-4b-it"
     vlm_quantization: str = "fp16"  # 'fp16', 'int8', or 'int4' for 4-bit
     thinking_level: str = "minimal"  # Gemini 3: 'minimal', 'low', 'medium', 'high'
+    max_new_tokens: int = 128
     output_root: str = "runs"
 
     # Image generator backend

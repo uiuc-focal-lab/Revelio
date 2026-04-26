@@ -51,3 +51,5 @@ valid_scenes_depth5.txt
 
 results/
 LLMCert-C/
+*.plan.md
+*primekg*

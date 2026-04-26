@@ -481,7 +481,15 @@ class HybridBeamGPThompson(SearchAlgorithm):
 
         budget = self.config.beam_phase_scenes
         if not self._gp_phase_active and self.scenes_evaluated < budget:
-            return self._beam.propose(concept_catalog, engine)
+            try:
+                return self._beam.propose(concept_catalog, engine)
+            except StopIteration as e:
+                # Strict hybrid semantics: do not switch to GP before beam budget is met.
+                raise RuntimeError(
+                    "Beam phase terminated before beam_phase_scenes budget was reached "
+                    f"({self.scenes_evaluated}/{budget}). "
+                    "Refusing to switch to GP early."
+                ) from e
 
         if not self._gp_switch_completed:
             self._run_gp_switch(concept_catalog, engine)

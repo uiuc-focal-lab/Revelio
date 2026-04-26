@@ -140,10 +140,17 @@ class ExperimentRunner:
         self._validate()
         self._initialize()
 
-        # Check if already complete (skip if checkpoint exists)
+        # Check if already complete (skip if checkpoint exists).
+        # Guard against stale completion markers from previously interrupted runs.
         if self.checkpoint_dir and self.search.is_complete(self.checkpoint_dir):
-            logger.info(f"Algorithm {self.algorithm_name} already complete, loading cached results")
-            return self._load_completed_result()
+            has_state = self.search.load_checkpoint(self.checkpoint_dir)
+            if has_state and self.search.is_done():
+                logger.info(f"Algorithm {self.algorithm_name} already complete, loading cached results")
+                return self._load_completed_result()
+            logger.warning(
+                "Found completion marker but checkpoint is not done yet "
+                f"(scenes={self.search.scenes_evaluated}/{self.search_config.max_scenes}); resuming."
+            )
 
         # Try to resume from checkpoint
         if self.checkpoint_dir and self.search.load_checkpoint(self.checkpoint_dir):
@@ -156,8 +163,9 @@ class ExperimentRunner:
         # Phase 1: Search (with checkpointing)
         search_result = self._run_search()
 
-        # Mark algorithm as complete and save knowledge bank
-        if self.checkpoint_dir:
+        # Mark algorithm complete only when budget is actually exhausted.
+        # If the loop exits early (e.g., repeated infra errors), keep it resumable.
+        if self.checkpoint_dir and self.search.is_done():
             self.search.mark_complete(self.checkpoint_dir)
             import pickle
             kb_path = Path(self.checkpoint_dir) / f"{self.algorithm_name}_knowledge_bank.pkl"
