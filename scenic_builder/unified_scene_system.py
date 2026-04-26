@@ -1393,18 +1393,38 @@ class RuleEngine:
     def match_with_best_fit(
         self, ir: SceneIR
     ) -> Optional[Dict[str, Any]]:
-        """Match rules: skip if no ALL match; else pick best-fit rule (ANY + rank by # matching elements).
+        """Match rules and pick the most-relevant one. Works for both rule styles:
 
-        Use this for the pipeline: scenes with no rule match are skipped; when there are
-        one or more matches, the rule with the highest element-fit score is chosen (middle ground).
+        - **Indoor-style** rules (preconditions use ``params.elements``): pick by
+          element-fit score (count of element-words found in the scene), with MP/DS
+          rules preferred over MT, and AND-semantics matches preferred over ANY-only.
+        - **Driving-style** rules (use ``find_entity`` / ``is_near`` etc., no
+          ``elements`` field): just return the highest-priority match from ``match()``.
+
+        Detects which style applies by inspecting whether ANY rule in this engine
+        uses ``elements`` in its preconditions. If none do (driving), shortcut to
+        the priority-ordered first match — best-fit logic is irrelevant there.
+        Returns None if no rule matches the scene.
         """
         all_matches = self.match(ir)
         if not all_matches:
             return None
+
+        # Driving-style ruleset: no rule uses element-based preconditions.
+        # Delegate to the priority-ordered match() result — match_with_best_fit
+        # has nothing to add for that case (no element scoring, no negation flip).
+        rules_use_elements = any(
+            bool((p.get("params") or {}).get("elements"))
+            for r in self.rules
+            for p in r.preconditions
+        )
+        if not rules_use_elements:
+            return all_matches[0]
+
         all_match_names = {m["rule"] for m in all_matches}
         scene_terms = self.qe.get_scene_terms(ir)
 
-        # Score every rule that has at least one element hit
+        # Indoor path: score every rule that has at least one element hit
         scored = []  # (score, total, r_in_all, is_mp, r)
         for r in self.rules:
             pre = r.preconditions[0] if r.preconditions else {}
@@ -1445,22 +1465,9 @@ class RuleEngine:
                 elif r_in_all == best_in_all and total > best_total:
                     best_total, best_rule = total, r
         if best_rule is None:
-            # Indoor rules use params.elements on (typically first) preconditions for best-fit.
-            # Driving RULES_EXT never sets elements; match() can still return hits. In that case
-            # use the highest-priority match from match() order (first in list). If this ruleset
-            # uses element-based preconditions but scoring found no best_rule, keep None.
-            rules_use_elements = any(
-                bool((p.get("params") or {}).get("elements"))
-                for r in self.rules
-                for p in r.preconditions
-            )
-            if rules_use_elements:
-                return None
-            name_to_rule = {r.name: r for r in self.rules}
-            m0 = all_matches[0]
-            best_rule = name_to_rule.get(m0["rule"])
-            if best_rule is None:
-                return None
+            # Reached only on the indoor path when scoring produced no winner —
+            # genuine "no good fit" case. Driving short-circuits earlier.
+            return None
 
         # Check if any negation term is present — if so, the rule's premise is violated
         # and the expected answer flips (e.g. spill_MT1 assumes dry floor, but a tipped

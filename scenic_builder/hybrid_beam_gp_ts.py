@@ -25,6 +25,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# DEBUG: same file handler as search.py — share the beam debug log so the
+# whole beam→GP handoff appears in one place.
+import os as _os
+_BEAM_DEBUG_LOG = _os.environ.get("BEAM_DEBUG_LOG", "/tmp/beam_debug.log")
+try:
+    _fh = logging.FileHandler(_BEAM_DEBUG_LOG, mode="a")  # append; search.py truncates
+    _fh.setLevel(logging.DEBUG)
+    _fh.setFormatter(logging.Formatter(
+        "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    ))
+    logger.addHandler(_fh)
+    logger.setLevel(logging.DEBUG)
+except Exception as _e:
+    print(f"[hybrid_beam_gp_ts.py] could not attach debug file handler: {_e}")
+
 _INSTANCE_SUFFIX = re.compile(r"^(.+)_(\d+)$")
 
 
@@ -480,11 +495,20 @@ class HybridBeamGPThompson(SearchAlgorithm):
             raise StopIteration("Max iterations reached")
 
         budget = self.config.beam_phase_scenes
+        logger.info(
+            f"Hybrid.propose: phase={'GP' if self._gp_phase_active else 'beam'} "
+            f"scenes_evaluated={self.scenes_evaluated} beam_budget={budget} "
+            f"catalog_size={len(concept_catalog)}"
+        )
         if not self._gp_phase_active and self.scenes_evaluated < budget:
             try:
                 return self._beam.propose(concept_catalog, engine)
             except StopIteration as e:
                 # Strict hybrid semantics: do not switch to GP before beam budget is met.
+                logger.error(
+                    f"Hybrid: beam StopIteration after {self.scenes_evaluated}/{budget} "
+                    f"scenes — refusing to switch to GP early. Reason: {e}"
+                )
                 raise RuntimeError(
                     "Beam phase terminated before beam_phase_scenes budget was reached "
                     f"({self.scenes_evaluated}/{budget}). "
@@ -492,6 +516,7 @@ class HybridBeamGPThompson(SearchAlgorithm):
                 ) from e
 
         if not self._gp_switch_completed:
+            logger.info("Hybrid: switching to GP-Thompson phase")
             self._run_gp_switch(concept_catalog, engine)
             self._gp_phase_active = True
 

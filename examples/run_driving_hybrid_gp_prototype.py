@@ -125,6 +125,10 @@ def main() -> None:
     rules = rde.RULES_EXT
     emitter = rde.ScenicEmitter()
 
+    logging.info(f"[hybrid_proto] loaded {len(concepts)} concepts, {len(rules)} rules")
+    logging.info(f"[hybrid_proto] concepts: {[c.id for c in concepts]}")
+    logging.info(f"[hybrid_proto] rules: {[r.name for r in rules]}")
+
     base = rde.SEARCH_CONFIG
     if args.compact:
         max_scenes = args.max_scenes if args.max_scenes is not None else 48
