@@ -64,7 +64,6 @@ from scenic_builder.indoor_safety_concepts import (
     WetFloor,
     # Chemicals (chemical chain)
     OpenCabinet,
-    ChemicalBottles,
     ChildReachingChemicals,
     # Fire (fire chain)
     StoveWithFlame,
@@ -77,9 +76,8 @@ from scenic_builder.indoor_safety_concepts import (
     Agent,
     # Electrical hazards
     ExposedOutlet,
-    WaterNearElectricity,
     # Hot surfaces
-    HotOvenDoor,
+    HotMicrowave,
     HotPan,
     ChildNearHotSurface,
     # Broken glass
@@ -124,6 +122,7 @@ def to_python_types(obj):
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "12346"))
 THINKING_LEVEL = os.environ.get("THINKING_LEVEL", "minimal")
 OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", f"runs_indoor_{THINKING_LEVEL}")
+MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "128"))
 
 # VLM model: use VLM_MODEL or DEFAULT_VLM_MODEL if set (e.g. server default), else Qwen3-VL-4B
 # Pipeline supports Qwen3-VL in vlm.py (_is_qwen3_vl, _load_qwen3_vl, _infer_qwen3_vl)
@@ -136,6 +135,7 @@ SERVER_CONFIG = ServerConfig(
     image_generator_model="gemini-2.5-flash-image",  # Use Gemini Flash 2.5 for image generation
     llm_name=DEFAULT_LLM,
     thinking_level=THINKING_LEVEL,
+    max_new_tokens=MAX_NEW_TOKENS,
     output_root=OUTPUT_ROOT,
 )
 
@@ -856,7 +856,13 @@ def main():
                         help="Disable checkpointing (not recommended for long runs)")
     parser.add_argument("--phase2-only", action="store_true",
                         help="Skip Phase 1, re-run Phase 2 fresh using candidates from --resume checkpoint dir")
+    parser.add_argument("--algo", type=str, default=None,
+                        help="Comma-separated list of algorithms to run (e.g. beam, random,beam). Overrides ALGORITHMS.")
     args = parser.parse_args()
+
+    if args.algo:
+        global ALGORITHMS
+        ALGORITHMS = [a.strip() for a in args.algo.split(",")]
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
 

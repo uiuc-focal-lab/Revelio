@@ -138,9 +138,9 @@ def _vlm_worker_process(
     out_queue: multiprocessing.Queue,
 ):
     """Worker process for VLM inference on a single GPU."""
-    from scenic_eval.vlm import VLMManager
+    from scenic_eval.vlm import UnifiedVLM
 
-    manager = VLMManager()
+    manager = UnifiedVLM()
     logger.info(f"VLM worker started on cuda:{device_id}")
 
     while True:

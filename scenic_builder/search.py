@@ -1143,11 +1143,13 @@ class BeamSearch(SearchAlgorithm):
             candidate_states.append(state)
 
         if not candidate_states:
-            self.beam = []
+            # Infra/transient failures can yield a full failed batch even when the
+            # current beam frontier is still valid. Preserve frontier so checkpoint
+            # resume can retry instead of permanently collapsing to empty beam.
             logger.warning(
-                f"Generation {self.generation}: All proposals failed. Beam exhausted."
+                f"Generation {self.generation}: all proposals failed; "
+                "preserving existing beam frontier for retry."
             )
-            self.generation += 1
             return
 
         # MMR Selection: pick diverse top-K
@@ -2020,12 +2022,14 @@ def create_search_algorithm(
 ) -> SearchAlgorithm:
     """Factory for creating search algorithms."""
     from scenic_builder.hybrid_beam_gp_ts import HybridBeamGPThompson
+    #from scenic_builder.primekg_search import PrimeKGTemplateSearch
 
     algorithms = {
         "random": RandomSearch,
         "beam": BeamSearch,
         "thompson": ThompsonSampling,
         "hybrid_beam_gp_ts": HybridBeamGPThompson,
+        #"primekg_template": PrimeKGTemplateSearch,
     }
 
     if algorithm not in algorithms:

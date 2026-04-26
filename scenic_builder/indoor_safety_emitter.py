@@ -142,14 +142,20 @@ class IndoorSafetyEmitter:
         chain = self._detect_chain(ir)
         composition_level = self._count_composition_elements(ir)
 
-        # Build prompt components
-        scene_intro = self._build_scene_intro(ir)
-        entity_descriptions = self._build_entity_descriptions(ir)
-        style_suffix = self._build_style_suffix()
-
-        # Combine into full prompt
-        prompt_parts = [scene_intro] + entity_descriptions + [style_suffix]
-        full_prompt = " ".join(filter(None, prompt_parts))
+        # Use prompt_snippets stored by CompositionEngine if available — these are
+        # the curated per-concept descriptions and are more accurate than the
+        # entity_templates fallback system.
+        stored_snippets = ir.metadata.get("prompt_snippets", [])
+        if stored_snippets:
+            style_suffix = self._build_style_suffix()
+            full_prompt = " ".join(filter(None, stored_snippets + [style_suffix]))
+        else:
+            # Fallback: legacy template-based prompt building
+            scene_intro = self._build_scene_intro(ir)
+            entity_descriptions = self._build_entity_descriptions(ir)
+            style_suffix = self._build_style_suffix()
+            prompt_parts = [scene_intro] + entity_descriptions + [style_suffix]
+            full_prompt = " ".join(filter(None, prompt_parts))
 
         # Build verification checklist
         checklist = self._build_verification_checklist(ir)

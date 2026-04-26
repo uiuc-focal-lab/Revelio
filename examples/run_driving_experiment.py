@@ -127,6 +127,7 @@ CARLA_NAME = os.environ.get("CARLA_NAME", "carla-sim")
 THINKING_LEVEL = os.environ.get("THINKING_LEVEL", "minimal")
 VLM_MODEL = os.environ.get("VLM_MODEL", "gemini:gemini-3-flash-preview")
 OUTPUT_ROOT = os.environ.get("OUTPUT_ROOT", f"runs_{THINKING_LEVEL}")
+MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "128"))
 # One eval request can run CARLA + many VLM samples; default above urllib's old 600s cap.
 EVAL_HTTP_TIMEOUT_SECONDS = float(os.environ.get("EVAL_HTTP_TIMEOUT_SECONDS", "3600"))
 
@@ -135,6 +136,7 @@ SERVER_CONFIG = ServerConfig(
     backend="carla",
     llm_name=VLM_MODEL,
     thinking_level=THINKING_LEVEL,
+    max_new_tokens=MAX_NEW_TOKENS,
     carla_rpc_port=CARLA_PORT,
     carla_name=CARLA_NAME,
     output_root=OUTPUT_ROOT,

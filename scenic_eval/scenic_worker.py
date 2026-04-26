@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import random
 import shutil
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, Dict
@@ -91,6 +93,54 @@ def _log_to_file(log_path: Path, message: str, level: str = "INFO") -> None:
         logger.warning(message)
     else:
         logger.info(message)
+
+
+def _ensure_scenic_installed(log_path: Path) -> bool:
+    """
+    Ensure Scenic is importable in the configured runtime env.
+    If missing, run editable install and verify.
+    """
+    scenic_python = os.getenv(
+        "SCENIC_RUNTIME_PYTHON",
+        "carla_scenic_isolated/bin/python",
+    )
+    scenic_repo = os.getenv("SCENIC_REPO_PATH", "/home/isha/QuaCerM/Scenic")
+    check_cmd = [scenic_python, "-c", "import scenic"]
+    check = subprocess.run(check_cmd, capture_output=True, text=True)
+    if check.returncode == 0:
+        return True
+
+    _log_to_file(
+        log_path,
+        "[SCENIC] scenic import failed; attempting automatic reinstall.",
+        "WARNING",
+    )
+    install_cmd = [scenic_python, "-m", "pip", "install", "-e", scenic_repo]
+    install = subprocess.run(install_cmd, capture_output=True, text=True)
+    if install.returncode != 0:
+        _log_to_file(
+            log_path,
+            f"[SCENIC] auto-reinstall failed.\n"
+            f"cmd: {' '.join(install_cmd)}\n"
+            f"stdout:\n{install.stdout}\n"
+            f"stderr:\n{install.stderr}",
+            "ERROR",
+        )
+        return False
+
+    recheck = subprocess.run(check_cmd, capture_output=True, text=True)
+    if recheck.returncode != 0:
+        _log_to_file(
+            log_path,
+            "[SCENIC] auto-reinstall ran but import still fails.\n"
+            f"stdout:\n{recheck.stdout}\n"
+            f"stderr:\n{recheck.stderr}",
+            "ERROR",
+        )
+        return False
+
+    _log_to_file(log_path, "[SCENIC] auto-reinstall succeeded.", "INFO")
+    return True
 
 
 def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
@@ -191,6 +241,15 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
             cap_log_fh.close()
 
         if kept is None:
+            if "No module named 'scenic'" in (scenic_stderr or ""):
+                if _ensure_scenic_installed(scenic_log_path):
+                    _log_to_file(
+                        scenic_log_path,
+                        "[SCENIC] recovered missing Scenic dependency; retrying attempt.",
+                        "WARNING",
+                    )
+                    time.sleep(inter_attempt_delay)
+                    continue
             frame_time = time.time() - frame_start_time
             _log_to_file(scenic_log_path, f"[CARLA] Attempt {attempts} FAILED (no frame) in {frame_time:.1f}s, seed {seed}", "WARNING")
             out_queue.put(

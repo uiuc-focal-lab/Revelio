@@ -242,6 +242,7 @@ class ServerConfig:
     llm_name: str = "hf:google/gemma-3-4b-it"
     vlm_quantization: str = "fp16"  # 'fp16', 'int8', or 'int4' for 4-bit
     thinking_level: str = "minimal"  # Gemini 3: 'minimal', 'low', 'medium', 'high'
+    max_new_tokens: int = 128
     output_root: str = "runs"
 
     # Image generator backend
@@ -255,6 +256,9 @@ class ServerConfig:
 
     # Client-side HTTP read timeout for POST /run_scenic_eval (CARLA + many VLM samples can exceed 10 min).
     eval_http_timeout_seconds: float = 600.0
+
+    # Search algorithm name — logged to server_request.log per run
+    algorithm: Optional[str] = None
 
     def get_expected_emitter_type(self) -> str:
         """Get expected emitter type for backend. Returns 'unknown' to skip validation for image_generator."""
