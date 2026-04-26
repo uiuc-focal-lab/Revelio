@@ -174,7 +174,7 @@ class RunRequest(BaseModel):
     carla_rpc_port: int = 2000
     carla_name: str = "carla-sim"
     inter_attempt_delay: float = 0.5
-    frame_wait_timeout: float = 30.0
+    frame_wait_timeout: float = 150.0
 
     # Deprecated - server manages devices now
     vlm_cuda_device: int = Field(0, description="Deprecated: server manages GPU assignment")

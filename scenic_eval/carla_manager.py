@@ -69,23 +69,39 @@ def restart_carla(
         )
 
     last_err: str = ""
+    client = None
     for attempt in range(25):
         try:
             client = carla.Client("127.0.0.1", rpc_port)
             client.set_timeout(5.0)
             client.get_world()
-            return
+            break
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"
+            client = None
             time.sleep(2)
+    else:
+        logs = _docker_logs(name)
+        _docker(f"docker rm -f {shlex.quote(name)} >/dev/null 2>&1 || true")
+        raise RuntimeError(
+            "CARLA RPC port is open but get_world() failed after 25 attempts (~50s). "
+            f"Last error: {last_err}. "
+            "Common causes: Python carla client version != simulator (use 0.9.12 client with "
+            "carlasim/carla:0.9.12), GPU/Vulkan in container, or simulator still loading. "
+            "Recent container logs:\n"
+            + (logs or "<no output>")
+        )
 
-    logs = _docker_logs(name)
-    _docker(f"docker rm -f {shlex.quote(name)} >/dev/null 2>&1 || true")
-    raise RuntimeError(
-        "CARLA RPC port is open but get_world() failed after 25 attempts (~50s). "
-        f"Last error: {last_err}. "
-        "Common causes: Python carla client version != simulator (use 0.9.12 client with "
-        "carlasim/carla:0.9.12), GPU/Vulkan in container, or simulator still loading. "
-        "Recent container logs:\n"
-        + (logs or "<no output>")
-    )
+    # Ensure the world is on Town01 before declaring CARLA ready. Fresh
+    # docker boots default to Town10HD_Opt; under GPU load Scenic's per-
+    # subprocess load_world() can silently fail and leave frames rendered
+    # on the wrong map. Preloading here avoids that race.
+    if client is not None:
+        try:
+            client.set_timeout(180.0)
+            current = client.get_world().get_map().name.rsplit("/", 1)[-1]
+            if "Town01" not in current:
+                client.load_world("Town01")
+                time.sleep(3)  # let assets settle
+        except Exception as e:
+            print(f"[carla_manager] load_world Town01 failed: {e} (continuing)")
