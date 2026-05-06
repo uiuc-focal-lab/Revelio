@@ -1135,10 +1135,13 @@ class VLMManager:
         out = self.model.generate(**inputs, **gen_kwargs)
         generated_ids = out[0][inputs["input_ids"].shape[1]:]
         if hasattr(self.processor, "decode"):
-            text = self.processor.decode(generated_ids, skip_special_tokens=False)
+            text = self.processor.decode(generated_ids, skip_special_tokens=True)
         else:
-            text = self.tokenizer.decode(generated_ids, skip_special_tokens=False)
-        return text.strip()
+            text = self.tokenizer.decode(generated_ids, skip_special_tokens=True)
+        # Strip <think>...</think> reasoning blocks — keep only the answer after thinking.
+        import re as _re
+        text = _re.sub(r'<think>.*?</think>', '', text, flags=_re.DOTALL).strip()
+        return text
 
     def _infer_default(self, prompt: str, image, gen_kwargs: dict) -> str:
         """Default inference for unknown models."""

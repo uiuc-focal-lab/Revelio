@@ -152,7 +152,7 @@ def _execute_task(task_id: str, cfg: Dict[str, Any], out_queue) -> None:
     use_frame_num = int(cfg["use_frame_num"])
     scenic_time_seconds = float(cfg["scenic_time_seconds"])
     inter_attempt_delay = float(cfg.get("inter_attempt_delay", 0.5))
-    frame_wait_timeout = float(cfg.get("frame_wait_timeout", 150.0))
+    frame_wait_timeout = float(cfg.get("frame_wait_timeout", 30.0))
     provided_seeds = list(cfg.get("seeds", []))
     carla_image = cfg["carla_image"]
     carla_name = cfg["carla_name"]

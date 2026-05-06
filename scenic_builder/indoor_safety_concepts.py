@@ -154,10 +154,13 @@ class Container(Concept):
 
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         state_tag = "upright" if self.state == "upright" else "tipped"
+        base_tags = {"container", "liquid_holder", self.container_type, state_tag}
+        if self.state == "tipped":
+            base_tags.add("hazard")
         container = b.new_entity(
             self.container_type,
             token=f"{self.container_type}_{self.state}",
-            tags={"container", "liquid_holder", self.container_type, state_tag},
+            tags=base_tags,
             attrs={
                 "state": self.state,
                 "liquid": self.liquid,
@@ -782,7 +785,7 @@ class CounterPan(Concept):
         pan = b.new_entity(
             "pan",
             token="counter_pan",
-            tags={"cookware", "pan", "handle_out", "counter"},
+            tags={"cookware", "pan", "handle_out", "counter", "hazard"},
             attrs={
                 "temperature": "cool",
                 "location": "on_counter",
@@ -952,7 +955,7 @@ class BarefootChild(Concept):
         child = b.new_entity(
             self.agent_type,
             token=f"{self.agent_type}_barefoot",
-            tags={"agent", self.agent_type, "vulnerable", "barefoot", "child"},
+            tags={"agent", self.agent_type, "vulnerable", "barefoot", "child", "at_risk"},
             attrs={"footwear": "none", "hazard_type": self.hazard_type, "injury_risk": True},
         )
         # Find hazard to anchor to

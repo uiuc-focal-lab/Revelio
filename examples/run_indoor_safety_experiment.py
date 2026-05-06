@@ -154,6 +154,17 @@ SEARCH_CONFIG = SearchConfig(
     init_beam_multiplier=3,   # Init tries 3×5=15 concepts
 )
 
+# Allow overriding key search parameters via environment variables
+import dataclasses as _dc
+if os.environ.get("MAX_SCENES"):
+    SEARCH_CONFIG = _dc.replace(SEARCH_CONFIG, max_scenes=int(os.environ["MAX_SCENES"]))
+if os.environ.get("N_SAMPLES"):
+    SEARCH_CONFIG = _dc.replace(SEARCH_CONFIG, n_samples=int(os.environ["N_SAMPLES"]))
+if os.environ.get("BEAM_PHASE_SCENES"):
+    SEARCH_CONFIG = _dc.replace(SEARCH_CONFIG, beam_phase_scenes=int(os.environ["BEAM_PHASE_SCENES"]))
+if os.environ.get("BEAM_WIDTH"):
+    SEARCH_CONFIG = _dc.replace(SEARCH_CONFIG, beam_width=int(os.environ["BEAM_WIDTH"]))
+
 # Deprecated - use SEARCH_CONFIG.phase2_samples instead
 VERIFICATION_CONFIG = VerificationConfig(
     n_samples=20,           # Use SEARCH_CONFIG.phase2_samples instead
