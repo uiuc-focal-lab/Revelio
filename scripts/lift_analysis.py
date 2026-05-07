@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Per-concept and pairwise (lift) failure-mode decomposition.
 
-Given one or more candidate JSONL files from a REVELIO experiment run, this
+Given one or more candidate JSONL files from a Revelio experiment run, this
 computes:
   1. Per-concept atomic table:
         R(c)  = recognition rate from the perception probe

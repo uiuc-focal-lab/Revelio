@@ -1,8 +1,8 @@
-# QUACER-M Evaluation System
+# REVELIO Evaluation System
 
 ## Overview
 
-QUACER-M is a framework for adversarial evaluation of Vision-Language Models (VLMs). It automatically discovers scene compositions where VLMs make incorrect decisions by combining concepts (scene elements) and evaluating VLM responses against ground truth.
+REVELIO is a framework for adversarial evaluation of Vision-Language Models (VLMs). It automatically discovers scene compositions where VLMs make incorrect decisions by combining concepts (scene elements) and evaluating VLM responses against ground truth.
 
 The system is domain-agnostic — currently implemented for autonomous driving (CARLA) but designed to work with any scene generation backend.
 

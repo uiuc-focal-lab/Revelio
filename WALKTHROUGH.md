@@ -1,6 +1,6 @@
 # Codebase Walkthrough
 
-Guide for understanding the QUACER-M codebase systematically.
+Guide for understanding the Revelio codebase systematically.
 
 ## What It Does
 

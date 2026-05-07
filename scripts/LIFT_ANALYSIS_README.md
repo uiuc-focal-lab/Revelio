@@ -1,7 +1,7 @@
 # Lift analysis scripts
 
 Replicate the per-concept and pairwise (lift) failure-mode decomposition from
-the REVELIO paper appendix on a new domain (e.g. indoor safety).
+the Revelio paper appendix on a new domain (e.g. indoor safety).
 
 ## Contents
 
@@ -9,7 +9,7 @@ the REVELIO paper appendix on a new domain (e.g. indoor safety).
 - `lift_cross_model_heatmap.py` — three-panel cross-model heatmap (F | rank | R)
 
 Both are self-contained Python scripts. They consume the same candidate JSONL
-files that REVELIO writes during a search run, so any new model/domain run
+files that Revelio writes during a search run, so any new model/domain run
 already produces the right inputs.
 
 ## Required input format

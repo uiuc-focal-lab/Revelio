@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comprehensive analysis of QuaCerM driving experiment results.
+Comprehensive analysis of Revelio driving experiment results.
 
 Produces:
 1. Per-concept failure rates (marginal effect of each concept)
@@ -453,7 +453,7 @@ def beam_concept_frequency(data):
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 def main():
-    print("QuaCerM Driving Experiment Analysis")
+    print("Revelio Driving Experiment Analysis")
     print("=" * 80)
 
     data = load_all_experiments()

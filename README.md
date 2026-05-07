@@ -1,10 +1,10 @@
-# QUACER-M: Adversarial Scene Generation for VLM Evaluation
+# REVELIO: Adversarial Scene Generation for VLM Evaluation
 
 Automatically discover scene compositions where Vision-Language Models (VLMs) make incorrect decisions.
 
 ## Overview
 
-QUACER-M combines **concepts** (scene elements like "pedestrian", "rain", "chain barrier") using search algorithms to find adversarial scenes that cause VLM failures. The system supports:
+REVELIO combines **concepts** (scene elements like "pedestrian", "rain", "chain barrier") using search algorithms to find adversarial scenes that cause VLM failures. The system supports:
 
 - **Driving domain**: CARLA simulator with Scenic DSL
 - **Indoor safety domain**: Image generation (CogView4, Flux, etc.)

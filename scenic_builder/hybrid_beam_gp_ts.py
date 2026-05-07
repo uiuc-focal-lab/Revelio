@@ -104,7 +104,7 @@ class GPThompsonSampling(ThompsonSampling):
             import wandb  # type: ignore
             self._wandb = wandb
             if wandb.run is None and os.getenv("HYBRID_GP_WANDB_AUTO_INIT", "0") == "1":
-                project = os.getenv("WANDB_PROJECT", "QuaCerM")
+                project = os.getenv("WANDB_PROJECT", "Revelio")
                 wandb.init(project=project)
         except Exception:
             self._wandb = None
