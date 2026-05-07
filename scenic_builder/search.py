@@ -2022,14 +2022,12 @@ def create_search_algorithm(
 ) -> SearchAlgorithm:
     """Factory for creating search algorithms."""
     from scenic_builder.hybrid_beam_gp_ts import HybridBeamGPThompson
-    #from scenic_builder.primekg_search import PrimeKGTemplateSearch
 
     algorithms = {
         "random": RandomSearch,
         "beam": BeamSearch,
         "thompson": ThompsonSampling,
         "hybrid_beam_gp_ts": HybridBeamGPThompson,
-        #"primekg_template": PrimeKGTemplateSearch,
     }
 
     if algorithm not in algorithms:
