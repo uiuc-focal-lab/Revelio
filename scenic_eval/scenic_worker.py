@@ -104,7 +104,8 @@ def _ensure_scenic_installed(log_path: Path) -> bool:
         "SCENIC_RUNTIME_PYTHON",
         "carla_scenic_isolated/bin/python",
     )
-    scenic_repo = os.getenv("SCENIC_REPO_PATH", "/home/isha/QuaCerM/Scenic")
+    _DEFAULT_SCENIC_REPO = str(Path(__file__).resolve().parent.parent / "Scenic")
+    scenic_repo = os.getenv("SCENIC_REPO_PATH", _DEFAULT_SCENIC_REPO)
     check_cmd = [scenic_python, "-c", "import scenic"]
     check = subprocess.run(check_cmd, capture_output=True, text=True)
     if check.returncode == 0:

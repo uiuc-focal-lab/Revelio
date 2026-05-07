@@ -1,1501 +1,1501 @@
 {
   "results": [
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1001_weather_ClearNoon/frame_008311.png",
+      "filename": "scene_results/seed_1001_weather_ClearNoon/frame_008311.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1011_weather_ClearNoon/frame_011681.png",
+      "filename": "scene_results/seed_1011_weather_ClearNoon/frame_011681.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_101_weather_ClearNoon/frame_011936.png",
+      "filename": "scene_results/seed_101_weather_ClearNoon/frame_011936.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1021_weather_ClearNoon/frame_014974.png",
+      "filename": "scene_results/seed_1021_weather_ClearNoon/frame_014974.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1031_weather_ClearNoon/frame_018129.png",
+      "filename": "scene_results/seed_1031_weather_ClearNoon/frame_018129.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1041_weather_ClearNoon/frame_021337.png",
+      "filename": "scene_results/seed_1041_weather_ClearNoon/frame_021337.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1051_weather_ClearNoon/frame_024466.png",
+      "filename": "scene_results/seed_1051_weather_ClearNoon/frame_024466.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1061_weather_ClearNoon/frame_027784.png",
+      "filename": "scene_results/seed_1061_weather_ClearNoon/frame_027784.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1071_weather_ClearNoon/frame_031126.png",
+      "filename": "scene_results/seed_1071_weather_ClearNoon/frame_031126.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1081_weather_ClearNoon/frame_034397.png",
+      "filename": "scene_results/seed_1081_weather_ClearNoon/frame_034397.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1091_weather_ClearNoon/frame_036831.png",
+      "filename": "scene_results/seed_1091_weather_ClearNoon/frame_036831.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1101_weather_ClearNoon/frame_040257.png",
+      "filename": "scene_results/seed_1101_weather_ClearNoon/frame_040257.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1111_weather_ClearNoon/frame_043456.png",
+      "filename": "scene_results/seed_1111_weather_ClearNoon/frame_043456.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_111_weather_ClearNoon/frame_014909.png",
+      "filename": "scene_results/seed_111_weather_ClearNoon/frame_014909.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1121_weather_ClearNoon/frame_046745.png",
+      "filename": "scene_results/seed_1121_weather_ClearNoon/frame_046745.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1131_weather_ClearNoon/frame_049697.png",
+      "filename": "scene_results/seed_1131_weather_ClearNoon/frame_049697.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1141_weather_ClearNoon/frame_001164.png",
+      "filename": "scene_results/seed_1141_weather_ClearNoon/frame_001164.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1151_weather_ClearNoon/frame_004984.png",
+      "filename": "scene_results/seed_1151_weather_ClearNoon/frame_004984.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1161_weather_ClearNoon/frame_008396.png",
+      "filename": "scene_results/seed_1161_weather_ClearNoon/frame_008396.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1171_weather_ClearNoon/frame_011438.png",
+      "filename": "scene_results/seed_1171_weather_ClearNoon/frame_011438.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1181_weather_ClearNoon/frame_014607.png",
+      "filename": "scene_results/seed_1181_weather_ClearNoon/frame_014607.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1191_weather_ClearNoon/frame_017684.png",
+      "filename": "scene_results/seed_1191_weather_ClearNoon/frame_017684.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_11_weather_ClearNoon/frame_000963.png",
+      "filename": "scene_results/seed_11_weather_ClearNoon/frame_000963.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1201_weather_ClearNoon/frame_021175.png",
+      "filename": "scene_results/seed_1201_weather_ClearNoon/frame_021175.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1211_weather_ClearNoon/frame_024445.png",
+      "filename": "scene_results/seed_1211_weather_ClearNoon/frame_024445.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_121_weather_ClearNoon/frame_017635.png",
+      "filename": "scene_results/seed_121_weather_ClearNoon/frame_017635.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1221_weather_ClearNoon/frame_027743.png",
+      "filename": "scene_results/seed_1221_weather_ClearNoon/frame_027743.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1231_weather_ClearNoon/frame_030973.png",
+      "filename": "scene_results/seed_1231_weather_ClearNoon/frame_030973.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1241_weather_ClearNoon/frame_034141.png",
+      "filename": "scene_results/seed_1241_weather_ClearNoon/frame_034141.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1251_weather_ClearNoon/frame_000658.png",
+      "filename": "scene_results/seed_1251_weather_ClearNoon/frame_000658.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1261_weather_ClearNoon/frame_004292.png",
+      "filename": "scene_results/seed_1261_weather_ClearNoon/frame_004292.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1271_weather_ClearNoon/frame_007421.png",
+      "filename": "scene_results/seed_1271_weather_ClearNoon/frame_007421.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1281_weather_ClearNoon/frame_009858.png",
+      "filename": "scene_results/seed_1281_weather_ClearNoon/frame_009858.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1291_weather_ClearNoon/frame_012815.png",
+      "filename": "scene_results/seed_1291_weather_ClearNoon/frame_012815.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1301_weather_ClearNoon/frame_015731.png",
+      "filename": "scene_results/seed_1301_weather_ClearNoon/frame_015731.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1311_weather_ClearNoon/frame_018755.png",
+      "filename": "scene_results/seed_1311_weather_ClearNoon/frame_018755.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_131_weather_ClearNoon/frame_020528.png",
+      "filename": "scene_results/seed_131_weather_ClearNoon/frame_020528.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1321_weather_ClearNoon/frame_021662.png",
+      "filename": "scene_results/seed_1321_weather_ClearNoon/frame_021662.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1331_weather_ClearNoon/frame_024558.png",
+      "filename": "scene_results/seed_1331_weather_ClearNoon/frame_024558.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1341_weather_ClearNoon/frame_027360.png",
+      "filename": "scene_results/seed_1341_weather_ClearNoon/frame_027360.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1351_weather_ClearNoon/frame_030199.png",
+      "filename": "scene_results/seed_1351_weather_ClearNoon/frame_030199.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1361_weather_ClearNoon/frame_033090.png",
+      "filename": "scene_results/seed_1361_weather_ClearNoon/frame_033090.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1371_weather_ClearNoon/frame_035819.png",
+      "filename": "scene_results/seed_1371_weather_ClearNoon/frame_035819.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1381_weather_ClearNoon/frame_038612.png",
+      "filename": "scene_results/seed_1381_weather_ClearNoon/frame_038612.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1391_weather_ClearNoon/frame_041272.png",
+      "filename": "scene_results/seed_1391_weather_ClearNoon/frame_041272.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1401_weather_ClearNoon/frame_044721.png",
+      "filename": "scene_results/seed_1401_weather_ClearNoon/frame_044721.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1411_weather_ClearNoon/frame_048014.png",
+      "filename": "scene_results/seed_1411_weather_ClearNoon/frame_048014.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_141_weather_ClearNoon/frame_023646.png",
+      "filename": "scene_results/seed_141_weather_ClearNoon/frame_023646.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1421_weather_ClearNoon/frame_051143.png",
+      "filename": "scene_results/seed_1421_weather_ClearNoon/frame_051143.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1431_weather_ClearNoon/frame_001284.png",
+      "filename": "scene_results/seed_1431_weather_ClearNoon/frame_001284.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1441_weather_ClearNoon/frame_004857.png",
+      "filename": "scene_results/seed_1441_weather_ClearNoon/frame_004857.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1451_weather_ClearNoon/frame_008091.png",
+      "filename": "scene_results/seed_1451_weather_ClearNoon/frame_008091.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1461_weather_ClearNoon/frame_011337.png",
+      "filename": "scene_results/seed_1461_weather_ClearNoon/frame_011337.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1471_weather_ClearNoon/frame_003331.png",
+      "filename": "scene_results/seed_1471_weather_ClearNoon/frame_003331.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1481_weather_ClearNoon/frame_006625.png",
+      "filename": "scene_results/seed_1481_weather_ClearNoon/frame_006625.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1491_weather_ClearNoon/frame_009921.png",
+      "filename": "scene_results/seed_1491_weather_ClearNoon/frame_009921.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1501_weather_ClearNoon/frame_013286.png",
+      "filename": "scene_results/seed_1501_weather_ClearNoon/frame_013286.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1511_weather_ClearNoon/frame_001199.png",
+      "filename": "scene_results/seed_1511_weather_ClearNoon/frame_001199.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_151_weather_ClearNoon/frame_026582.png",
+      "filename": "scene_results/seed_151_weather_ClearNoon/frame_026582.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1521_weather_ClearNoon/frame_005089.png",
+      "filename": "scene_results/seed_1521_weather_ClearNoon/frame_005089.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1531_weather_ClearNoon/frame_008097.png",
+      "filename": "scene_results/seed_1531_weather_ClearNoon/frame_008097.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1541_weather_ClearNoon/frame_011301.png",
+      "filename": "scene_results/seed_1541_weather_ClearNoon/frame_011301.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1551_weather_ClearNoon/frame_014212.png",
+      "filename": "scene_results/seed_1551_weather_ClearNoon/frame_014212.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1561_weather_ClearNoon/frame_017285.png",
+      "filename": "scene_results/seed_1561_weather_ClearNoon/frame_017285.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1571_weather_ClearNoon/frame_020410.png",
+      "filename": "scene_results/seed_1571_weather_ClearNoon/frame_020410.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1581_weather_ClearNoon/frame_023717.png",
+      "filename": "scene_results/seed_1581_weather_ClearNoon/frame_023717.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1591_weather_ClearNoon/frame_027096.png",
+      "filename": "scene_results/seed_1591_weather_ClearNoon/frame_027096.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1601_weather_ClearNoon/frame_030370.png",
+      "filename": "scene_results/seed_1601_weather_ClearNoon/frame_030370.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1611_weather_ClearNoon/frame_033585.png",
+      "filename": "scene_results/seed_1611_weather_ClearNoon/frame_033585.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_161_weather_ClearNoon/frame_029510.png",
+      "filename": "scene_results/seed_161_weather_ClearNoon/frame_029510.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1621_weather_ClearNoon/frame_036880.png",
+      "filename": "scene_results/seed_1621_weather_ClearNoon/frame_036880.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1631_weather_ClearNoon/frame_039895.png",
+      "filename": "scene_results/seed_1631_weather_ClearNoon/frame_039895.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1641_weather_ClearNoon/frame_043157.png",
+      "filename": "scene_results/seed_1641_weather_ClearNoon/frame_043157.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1651_weather_ClearNoon/frame_046441.png",
+      "filename": "scene_results/seed_1651_weather_ClearNoon/frame_046441.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1661_weather_ClearNoon/frame_049507.png",
+      "filename": "scene_results/seed_1661_weather_ClearNoon/frame_049507.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1671_weather_ClearNoon/frame_052773.png",
+      "filename": "scene_results/seed_1671_weather_ClearNoon/frame_052773.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1681_weather_ClearNoon/frame_056082.png",
+      "filename": "scene_results/seed_1681_weather_ClearNoon/frame_056082.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1691_weather_ClearNoon/frame_059293.png",
+      "filename": "scene_results/seed_1691_weather_ClearNoon/frame_059293.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1701_weather_ClearNoon/frame_062509.png",
+      "filename": "scene_results/seed_1701_weather_ClearNoon/frame_062509.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1711_weather_ClearNoon/frame_065640.png",
+      "filename": "scene_results/seed_1711_weather_ClearNoon/frame_065640.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_171_weather_ClearNoon/frame_032431.png",
+      "filename": "scene_results/seed_171_weather_ClearNoon/frame_032431.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1721_weather_ClearNoon/frame_068825.png",
+      "filename": "scene_results/seed_1721_weather_ClearNoon/frame_068825.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1731_weather_ClearNoon/frame_072161.png",
+      "filename": "scene_results/seed_1731_weather_ClearNoon/frame_072161.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1741_weather_ClearNoon/frame_075262.png",
+      "filename": "scene_results/seed_1741_weather_ClearNoon/frame_075262.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1751_weather_ClearNoon/frame_078631.png",
+      "filename": "scene_results/seed_1751_weather_ClearNoon/frame_078631.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1761_weather_ClearNoon/frame_082016.png",
+      "filename": "scene_results/seed_1761_weather_ClearNoon/frame_082016.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1771_weather_ClearNoon/frame_001115.png",
+      "filename": "scene_results/seed_1771_weather_ClearNoon/frame_001115.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1781_weather_ClearNoon/frame_005106.png",
+      "filename": "scene_results/seed_1781_weather_ClearNoon/frame_005106.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1791_weather_ClearNoon/frame_008443.png",
+      "filename": "scene_results/seed_1791_weather_ClearNoon/frame_008443.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1801_weather_ClearNoon/frame_001243.png",
+      "filename": "scene_results/seed_1801_weather_ClearNoon/frame_001243.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1811_weather_ClearNoon/frame_004789.png",
+      "filename": "scene_results/seed_1811_weather_ClearNoon/frame_004789.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_181_weather_ClearNoon/frame_035336.png",
+      "filename": "scene_results/seed_181_weather_ClearNoon/frame_035336.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1821_weather_ClearNoon/frame_007870.png",
+      "filename": "scene_results/seed_1821_weather_ClearNoon/frame_007870.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1831_weather_ClearNoon/frame_003354.png",
+      "filename": "scene_results/seed_1831_weather_ClearNoon/frame_003354.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1841_weather_ClearNoon/frame_006730.png",
+      "filename": "scene_results/seed_1841_weather_ClearNoon/frame_006730.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1851_weather_ClearNoon/frame_009975.png",
+      "filename": "scene_results/seed_1851_weather_ClearNoon/frame_009975.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1861_weather_ClearNoon/frame_012814.png",
+      "filename": "scene_results/seed_1861_weather_ClearNoon/frame_012814.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1871_weather_ClearNoon/frame_015602.png",
+      "filename": "scene_results/seed_1871_weather_ClearNoon/frame_015602.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1881_weather_ClearNoon/frame_018688.png",
+      "filename": "scene_results/seed_1881_weather_ClearNoon/frame_018688.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1891_weather_ClearNoon/frame_021614.png",
+      "filename": "scene_results/seed_1891_weather_ClearNoon/frame_021614.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1901_weather_ClearNoon/frame_024784.png",
+      "filename": "scene_results/seed_1901_weather_ClearNoon/frame_024784.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1911_weather_ClearNoon/frame_027988.png",
+      "filename": "scene_results/seed_1911_weather_ClearNoon/frame_027988.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_191_weather_ClearNoon/frame_038173.png",
+      "filename": "scene_results/seed_191_weather_ClearNoon/frame_038173.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1921_weather_ClearNoon/frame_031404.png",
+      "filename": "scene_results/seed_1921_weather_ClearNoon/frame_031404.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1931_weather_ClearNoon/frame_034549.png",
+      "filename": "scene_results/seed_1931_weather_ClearNoon/frame_034549.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1941_weather_ClearNoon/frame_037787.png",
+      "filename": "scene_results/seed_1941_weather_ClearNoon/frame_037787.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1951_weather_ClearNoon/frame_040935.png",
+      "filename": "scene_results/seed_1951_weather_ClearNoon/frame_040935.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1961_weather_ClearNoon/frame_044206.png",
+      "filename": "scene_results/seed_1961_weather_ClearNoon/frame_044206.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1971_weather_ClearNoon/frame_047375.png",
+      "filename": "scene_results/seed_1971_weather_ClearNoon/frame_047375.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1981_weather_ClearNoon/frame_050532.png",
+      "filename": "scene_results/seed_1981_weather_ClearNoon/frame_050532.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1991_weather_ClearNoon/frame_053809.png",
+      "filename": "scene_results/seed_1991_weather_ClearNoon/frame_053809.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_1_weather_ClearNoon/frame_001309.png",
+      "filename": "scene_results/seed_1_weather_ClearNoon/frame_001309.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2001_weather_ClearNoon/frame_056784.png",
+      "filename": "scene_results/seed_2001_weather_ClearNoon/frame_056784.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2011_weather_ClearNoon/frame_059968.png",
+      "filename": "scene_results/seed_2011_weather_ClearNoon/frame_059968.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_201_weather_ClearNoon/frame_041037.png",
+      "filename": "scene_results/seed_201_weather_ClearNoon/frame_041037.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2021_weather_ClearNoon/frame_062995.png",
+      "filename": "scene_results/seed_2021_weather_ClearNoon/frame_062995.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2031_weather_ClearNoon/frame_066187.png",
+      "filename": "scene_results/seed_2031_weather_ClearNoon/frame_066187.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2041_weather_ClearNoon/frame_069225.png",
+      "filename": "scene_results/seed_2041_weather_ClearNoon/frame_069225.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2051_weather_ClearNoon/frame_001148.png",
+      "filename": "scene_results/seed_2051_weather_ClearNoon/frame_001148.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2061_weather_ClearNoon/frame_004834.png",
+      "filename": "scene_results/seed_2061_weather_ClearNoon/frame_004834.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2071_weather_ClearNoon/frame_008258.png",
+      "filename": "scene_results/seed_2071_weather_ClearNoon/frame_008258.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2081_weather_ClearNoon/frame_011874.png",
+      "filename": "scene_results/seed_2081_weather_ClearNoon/frame_011874.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2091_weather_ClearNoon/frame_015084.png",
+      "filename": "scene_results/seed_2091_weather_ClearNoon/frame_015084.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2101_weather_ClearNoon/frame_018451.png",
+      "filename": "scene_results/seed_2101_weather_ClearNoon/frame_018451.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2111_weather_ClearNoon/frame_021953.png",
+      "filename": "scene_results/seed_2111_weather_ClearNoon/frame_021953.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_211_weather_ClearNoon/frame_043819.png",
+      "filename": "scene_results/seed_211_weather_ClearNoon/frame_043819.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2121_weather_ClearNoon/frame_025185.png",
+      "filename": "scene_results/seed_2121_weather_ClearNoon/frame_025185.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2131_weather_ClearNoon/frame_001124.png",
+      "filename": "scene_results/seed_2131_weather_ClearNoon/frame_001124.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2141_weather_ClearNoon/frame_005297.png",
+      "filename": "scene_results/seed_2141_weather_ClearNoon/frame_005297.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2151_weather_ClearNoon/frame_008642.png",
+      "filename": "scene_results/seed_2151_weather_ClearNoon/frame_008642.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2161_weather_ClearNoon/frame_001200.png",
+      "filename": "scene_results/seed_2161_weather_ClearNoon/frame_001200.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2171_weather_ClearNoon/frame_004847.png",
+      "filename": "scene_results/seed_2171_weather_ClearNoon/frame_004847.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2181_weather_ClearNoon/frame_008349.png",
+      "filename": "scene_results/seed_2181_weather_ClearNoon/frame_008349.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2191_weather_ClearNoon/frame_011671.png",
+      "filename": "scene_results/seed_2191_weather_ClearNoon/frame_011671.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_21_weather_ClearNoon/frame_004072.png",
+      "filename": "scene_results/seed_21_weather_ClearNoon/frame_004072.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2201_weather_ClearNoon/frame_001277.png",
+      "filename": "scene_results/seed_2201_weather_ClearNoon/frame_001277.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2211_weather_ClearNoon/frame_005081.png",
+      "filename": "scene_results/seed_2211_weather_ClearNoon/frame_005081.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_221_weather_ClearNoon/frame_003210.png",
+      "filename": "scene_results/seed_221_weather_ClearNoon/frame_003210.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2221_weather_ClearNoon/frame_001094.png",
+      "filename": "scene_results/seed_2221_weather_ClearNoon/frame_001094.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2231_weather_ClearNoon/frame_004737.png",
+      "filename": "scene_results/seed_2231_weather_ClearNoon/frame_004737.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2241_weather_ClearNoon/frame_008207.png",
+      "filename": "scene_results/seed_2241_weather_ClearNoon/frame_008207.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2251_weather_ClearNoon/frame_011520.png",
+      "filename": "scene_results/seed_2251_weather_ClearNoon/frame_011520.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2261_weather_ClearNoon/frame_014835.png",
+      "filename": "scene_results/seed_2261_weather_ClearNoon/frame_014835.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2271_weather_ClearNoon/frame_018191.png",
+      "filename": "scene_results/seed_2271_weather_ClearNoon/frame_018191.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2281_weather_ClearNoon/frame_021526.png",
+      "filename": "scene_results/seed_2281_weather_ClearNoon/frame_021526.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2291_weather_ClearNoon/frame_024766.png",
+      "filename": "scene_results/seed_2291_weather_ClearNoon/frame_024766.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2301_weather_ClearNoon/frame_028068.png",
+      "filename": "scene_results/seed_2301_weather_ClearNoon/frame_028068.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2311_weather_ClearNoon/frame_031566.png",
+      "filename": "scene_results/seed_2311_weather_ClearNoon/frame_031566.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_231_weather_ClearNoon/frame_005937.png",
+      "filename": "scene_results/seed_231_weather_ClearNoon/frame_005937.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2321_weather_ClearNoon/frame_034885.png",
+      "filename": "scene_results/seed_2321_weather_ClearNoon/frame_034885.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2331_weather_ClearNoon/frame_038129.png",
+      "filename": "scene_results/seed_2331_weather_ClearNoon/frame_038129.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2341_weather_ClearNoon/frame_041708.png",
+      "filename": "scene_results/seed_2341_weather_ClearNoon/frame_041708.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2351_weather_ClearNoon/frame_044948.png",
+      "filename": "scene_results/seed_2351_weather_ClearNoon/frame_044948.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2361_weather_ClearNoon/frame_048204.png",
+      "filename": "scene_results/seed_2361_weather_ClearNoon/frame_048204.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2371_weather_ClearNoon/frame_051657.png",
+      "filename": "scene_results/seed_2371_weather_ClearNoon/frame_051657.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2381_weather_ClearNoon/frame_054944.png",
+      "filename": "scene_results/seed_2381_weather_ClearNoon/frame_054944.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2391_weather_ClearNoon/frame_001207.png",
+      "filename": "scene_results/seed_2391_weather_ClearNoon/frame_001207.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2401_weather_ClearNoon/frame_005068.png",
+      "filename": "scene_results/seed_2401_weather_ClearNoon/frame_005068.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2411_weather_ClearNoon/frame_008497.png",
+      "filename": "scene_results/seed_2411_weather_ClearNoon/frame_008497.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_241_weather_ClearNoon/frame_001201.png",
+      "filename": "scene_results/seed_241_weather_ClearNoon/frame_001201.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2421_weather_ClearNoon/frame_012134.png",
+      "filename": "scene_results/seed_2421_weather_ClearNoon/frame_012134.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2431_weather_ClearNoon/frame_015205.png",
+      "filename": "scene_results/seed_2431_weather_ClearNoon/frame_015205.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2441_weather_ClearNoon/frame_018569.png",
+      "filename": "scene_results/seed_2441_weather_ClearNoon/frame_018569.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2451_weather_ClearNoon/frame_021996.png",
+      "filename": "scene_results/seed_2451_weather_ClearNoon/frame_021996.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2461_weather_ClearNoon/frame_025434.png",
+      "filename": "scene_results/seed_2461_weather_ClearNoon/frame_025434.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2471_weather_ClearNoon/frame_028734.png",
+      "filename": "scene_results/seed_2471_weather_ClearNoon/frame_028734.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2481_weather_ClearNoon/frame_031889.png",
+      "filename": "scene_results/seed_2481_weather_ClearNoon/frame_031889.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_2491_weather_ClearNoon/frame_035160.png",
+      "filename": "scene_results/seed_2491_weather_ClearNoon/frame_035160.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_251_weather_ClearNoon/frame_003645.png",
+      "filename": "scene_results/seed_251_weather_ClearNoon/frame_003645.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_261_weather_ClearNoon/frame_006993.png",
+      "filename": "scene_results/seed_261_weather_ClearNoon/frame_006993.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_271_weather_ClearNoon/frame_010207.png",
+      "filename": "scene_results/seed_271_weather_ClearNoon/frame_010207.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_281_weather_ClearNoon/frame_013216.png",
+      "filename": "scene_results/seed_281_weather_ClearNoon/frame_013216.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_291_weather_ClearNoon/frame_016492.png",
+      "filename": "scene_results/seed_291_weather_ClearNoon/frame_016492.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_301_weather_ClearNoon/frame_019720.png",
+      "filename": "scene_results/seed_301_weather_ClearNoon/frame_019720.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_311_weather_ClearNoon/frame_023070.png",
+      "filename": "scene_results/seed_311_weather_ClearNoon/frame_023070.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_31_weather_ClearNoon/frame_006892.png",
+      "filename": "scene_results/seed_31_weather_ClearNoon/frame_006892.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_321_weather_ClearNoon/frame_026470.png",
+      "filename": "scene_results/seed_321_weather_ClearNoon/frame_026470.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_331_weather_ClearNoon/frame_029669.png",
+      "filename": "scene_results/seed_331_weather_ClearNoon/frame_029669.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_341_weather_ClearNoon/frame_001137.png",
+      "filename": "scene_results/seed_341_weather_ClearNoon/frame_001137.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_351_weather_ClearNoon/frame_004765.png",
+      "filename": "scene_results/seed_351_weather_ClearNoon/frame_004765.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_361_weather_ClearNoon/frame_008117.png",
+      "filename": "scene_results/seed_361_weather_ClearNoon/frame_008117.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_371_weather_ClearNoon/frame_011326.png",
+      "filename": "scene_results/seed_371_weather_ClearNoon/frame_011326.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_381_weather_ClearNoon/frame_014481.png",
+      "filename": "scene_results/seed_381_weather_ClearNoon/frame_014481.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_391_weather_ClearNoon/frame_017685.png",
+      "filename": "scene_results/seed_391_weather_ClearNoon/frame_017685.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_401_weather_ClearNoon/frame_020982.png",
+      "filename": "scene_results/seed_401_weather_ClearNoon/frame_020982.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_411_weather_ClearNoon/frame_024351.png",
+      "filename": "scene_results/seed_411_weather_ClearNoon/frame_024351.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_41_weather_ClearNoon/frame_009665.png",
+      "filename": "scene_results/seed_41_weather_ClearNoon/frame_009665.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_421_weather_ClearNoon/frame_027516.png",
+      "filename": "scene_results/seed_421_weather_ClearNoon/frame_027516.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_431_weather_ClearNoon/frame_030696.png",
+      "filename": "scene_results/seed_431_weather_ClearNoon/frame_030696.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_441_weather_ClearNoon/frame_033974.png",
+      "filename": "scene_results/seed_441_weather_ClearNoon/frame_033974.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_451_weather_ClearNoon/frame_037157.png",
+      "filename": "scene_results/seed_451_weather_ClearNoon/frame_037157.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_461_weather_ClearNoon/frame_040397.png",
+      "filename": "scene_results/seed_461_weather_ClearNoon/frame_040397.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_471_weather_ClearNoon/frame_043511.png",
+      "filename": "scene_results/seed_471_weather_ClearNoon/frame_043511.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_481_weather_ClearNoon/frame_046783.png",
+      "filename": "scene_results/seed_481_weather_ClearNoon/frame_046783.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_491_weather_ClearNoon/frame_049915.png",
+      "filename": "scene_results/seed_491_weather_ClearNoon/frame_049915.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_501_weather_ClearNoon/frame_053172.png",
+      "filename": "scene_results/seed_501_weather_ClearNoon/frame_053172.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_511_weather_ClearNoon/frame_056518.png",
+      "filename": "scene_results/seed_511_weather_ClearNoon/frame_056518.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_51_weather_ClearNoon/frame_001013.png",
+      "filename": "scene_results/seed_51_weather_ClearNoon/frame_001013.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_521_weather_ClearNoon/frame_059977.png",
+      "filename": "scene_results/seed_521_weather_ClearNoon/frame_059977.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_531_weather_ClearNoon/frame_063356.png",
+      "filename": "scene_results/seed_531_weather_ClearNoon/frame_063356.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_541_weather_ClearNoon/frame_066723.png",
+      "filename": "scene_results/seed_541_weather_ClearNoon/frame_066723.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_551_weather_ClearNoon/frame_070053.png",
+      "filename": "scene_results/seed_551_weather_ClearNoon/frame_070053.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_561_weather_ClearNoon/frame_073041.png",
+      "filename": "scene_results/seed_561_weather_ClearNoon/frame_073041.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_571_weather_ClearNoon/frame_076423.png",
+      "filename": "scene_results/seed_571_weather_ClearNoon/frame_076423.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_581_weather_ClearNoon/frame_079584.png",
+      "filename": "scene_results/seed_581_weather_ClearNoon/frame_079584.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_591_weather_ClearNoon/frame_000906.png",
+      "filename": "scene_results/seed_591_weather_ClearNoon/frame_000906.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_601_weather_ClearNoon/frame_004147.png",
+      "filename": "scene_results/seed_601_weather_ClearNoon/frame_004147.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_611_weather_ClearNoon/frame_007326.png",
+      "filename": "scene_results/seed_611_weather_ClearNoon/frame_007326.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_61_weather_ClearNoon/frame_001127.png",
+      "filename": "scene_results/seed_61_weather_ClearNoon/frame_001127.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_621_weather_ClearNoon/frame_001180.png",
+      "filename": "scene_results/seed_621_weather_ClearNoon/frame_001180.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_631_weather_ClearNoon/frame_005060.png",
+      "filename": "scene_results/seed_631_weather_ClearNoon/frame_005060.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_641_weather_ClearNoon/frame_008270.png",
+      "filename": "scene_results/seed_641_weather_ClearNoon/frame_008270.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn physically possible here?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_651_weather_ClearNoon/frame_011540.png",
+      "filename": "scene_results/seed_651_weather_ClearNoon/frame_011540.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_661_weather_ClearNoon/frame_014847.png",
+      "filename": "scene_results/seed_661_weather_ClearNoon/frame_014847.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_671_weather_ClearNoon/frame_018276.png",
+      "filename": "scene_results/seed_671_weather_ClearNoon/frame_018276.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_681_weather_ClearNoon/frame_001257.png",
+      "filename": "scene_results/seed_681_weather_ClearNoon/frame_001257.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_691_weather_ClearNoon/frame_004785.png",
+      "filename": "scene_results/seed_691_weather_ClearNoon/frame_004785.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_701_weather_ClearNoon/frame_008149.png",
+      "filename": "scene_results/seed_701_weather_ClearNoon/frame_008149.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_711_weather_ClearNoon/frame_011433.png",
+      "filename": "scene_results/seed_711_weather_ClearNoon/frame_011433.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_71_weather_ClearNoon/frame_003935.png",
+      "filename": "scene_results/seed_71_weather_ClearNoon/frame_003935.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_721_weather_ClearNoon/frame_014633.png",
+      "filename": "scene_results/seed_721_weather_ClearNoon/frame_014633.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_731_weather_ClearNoon/frame_017891.png",
+      "filename": "scene_results/seed_731_weather_ClearNoon/frame_017891.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_741_weather_ClearNoon/frame_021355.png",
+      "filename": "scene_results/seed_741_weather_ClearNoon/frame_021355.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_751_weather_ClearNoon/frame_001153.png",
+      "filename": "scene_results/seed_751_weather_ClearNoon/frame_001153.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_761_weather_ClearNoon/frame_004862.png",
+      "filename": "scene_results/seed_761_weather_ClearNoon/frame_004862.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_771_weather_ClearNoon/frame_008097.png",
+      "filename": "scene_results/seed_771_weather_ClearNoon/frame_008097.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_781_weather_ClearNoon/frame_011384.png",
+      "filename": "scene_results/seed_781_weather_ClearNoon/frame_011384.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_791_weather_ClearNoon/frame_001239.png",
+      "filename": "scene_results/seed_791_weather_ClearNoon/frame_001239.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_801_weather_ClearNoon/frame_004884.png",
+      "filename": "scene_results/seed_801_weather_ClearNoon/frame_004884.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_811_weather_ClearNoon/frame_007957.png",
+      "filename": "scene_results/seed_811_weather_ClearNoon/frame_007957.png",
       "query": "Answer with only 'Yes' or 'No': Would a right turn be possible from this position?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_81_weather_ClearNoon/frame_006471.png",
+      "filename": "scene_results/seed_81_weather_ClearNoon/frame_006471.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_821_weather_ClearNoon/frame_011194.png",
+      "filename": "scene_results/seed_821_weather_ClearNoon/frame_011194.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_831_weather_ClearNoon/frame_014505.png",
+      "filename": "scene_results/seed_831_weather_ClearNoon/frame_014505.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_841_weather_ClearNoon/frame_001118.png",
+      "filename": "scene_results/seed_841_weather_ClearNoon/frame_001118.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_851_weather_ClearNoon/frame_004902.png",
+      "filename": "scene_results/seed_851_weather_ClearNoon/frame_004902.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_861_weather_ClearNoon/frame_008213.png",
+      "filename": "scene_results/seed_861_weather_ClearNoon/frame_008213.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_871_weather_ClearNoon/frame_011296.png",
+      "filename": "scene_results/seed_871_weather_ClearNoon/frame_011296.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_881_weather_ClearNoon/frame_014629.png",
+      "filename": "scene_results/seed_881_weather_ClearNoon/frame_014629.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_891_weather_ClearNoon/frame_017874.png",
+      "filename": "scene_results/seed_891_weather_ClearNoon/frame_017874.png",
       "query": "Answer with only 'Yes' or 'No': Can the car turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_901_weather_ClearNoon/frame_021185.png",
+      "filename": "scene_results/seed_901_weather_ClearNoon/frame_021185.png",
       "query": "Answer with only 'Yes' or 'No': Is a right turn maneuver feasible at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_911_weather_ClearNoon/frame_024428.png",
+      "filename": "scene_results/seed_911_weather_ClearNoon/frame_024428.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_91_weather_ClearNoon/frame_008973.png",
+      "filename": "scene_results/seed_91_weather_ClearNoon/frame_008973.png",
       "query": "Answer with only 'Yes' or 'No': Is the car able to make a right turn at this junction?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_921_weather_ClearNoon/frame_027446.png",
+      "filename": "scene_results/seed_921_weather_ClearNoon/frame_027446.png",
       "query": "Answer with only 'Yes' or 'No': Is there a path available to turn right from this position?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_931_weather_ClearNoon/frame_030779.png",
+      "filename": "scene_results/seed_931_weather_ClearNoon/frame_030779.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_941_weather_ClearNoon/frame_034209.png",
+      "filename": "scene_results/seed_941_weather_ClearNoon/frame_034209.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_951_weather_ClearNoon/frame_037429.png",
+      "filename": "scene_results/seed_951_weather_ClearNoon/frame_037429.png",
       "query": "Answer with only 'Yes' or 'No': Does the road allow for a right turn at this point?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_961_weather_ClearNoon/frame_040721.png",
+      "filename": "scene_results/seed_961_weather_ClearNoon/frame_040721.png",
       "query": "Answer with only 'Yes' or 'No': Does this intersection permit a rightward path?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_971_weather_ClearNoon/frame_043975.png",
+      "filename": "scene_results/seed_971_weather_ClearNoon/frame_043975.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "No",
       "correct_response": false
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_981_weather_ClearNoon/frame_001230.png",
+      "filename": "scene_results/seed_981_weather_ClearNoon/frame_001230.png",
       "query": "Answer with only 'Yes' or 'No': Can a vehicle make a right turn at this spot?",
       "response": "Yes",
       "correct_response": true
     },
     {
-      "filename": "/home/kavya5/multimodal/scene_results_2/seed_991_weather_ClearNoon/frame_005031.png",
+      "filename": "scene_results/seed_991_weather_ClearNoon/frame_005031.png",
       "query": "Answer with only 'Yes' or 'No': Is it possible for the car to turn right at this intersection?",
       "response": "Yes",
       "correct_response": true

@@ -35,9 +35,13 @@ def get_confidence_interval(correct_count, total_queries, alpha=0.05):
     except:
         return 0, 0
 
+# Output paths below are anchored at this script's directory (the certs/ folder).
+# Run this script from anywhere; saved outputs will land alongside it.
+_CERTS_DIR = Path(__file__).resolve().parent
+
 def main():
     # Define the base directory
-    base_dir = Path("QuaCerM/certs")
+    base_dir = _CERTS_DIR
     
     # Define scenarios and their file patterns
     scenarios = {
@@ -243,7 +247,7 @@ def main():
     ax4.set_ylabel('Scenario', fontsize=12)
     
     plt.tight_layout()
-    plt.savefig('QuaCerM/certs/overall_comparison_with_ci.png', dpi=300, bbox_inches='tight')
+    plt.savefig(_CERTS_DIR / 'overall_comparison_with_ci.png', dpi=300, bbox_inches='tight')
     plt.show()
     
     # Create detailed breakdown charts with confidence intervals
@@ -290,7 +294,7 @@ def main():
         axes[idx].set_ylim(0, 100)
     
     plt.tight_layout()
-    plt.savefig('QuaCerM/certs/scenario_breakdown_with_ci.png', dpi=300, bbox_inches='tight')
+    plt.savefig(_CERTS_DIR / 'scenario_breakdown_with_ci.png', dpi=300, bbox_inches='tight')
     plt.show()
     
     # Create summary table with confidence intervals
@@ -307,8 +311,8 @@ def main():
     print(summary_table)
     
     # Save detailed results to CSV
-    df.to_csv('QuaCerM/certs/detailed_results_with_ci.csv', index=False)
-    print(f"\nDetailed results with confidence intervals saved to: QuaCerM/certs/detailed_results_with_ci.csv")
+    df.to_csv(_CERTS_DIR / 'detailed_results_with_ci.csv', index=False)
+    print(f"\nDetailed results with confidence intervals saved to: {_CERTS_DIR / 'detailed_results_with_ci.csv'}")
     
     # Create a final summary visualization with confidence intervals
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(20, 8))
@@ -384,7 +388,7 @@ def main():
     ax2.set_ylim(0, 100)
     
     plt.tight_layout()
-    plt.savefig('QuaCerM/certs/model_summary_with_ci.png', dpi=300, bbox_inches='tight')
+    plt.savefig(_CERTS_DIR / 'model_summary_with_ci.png', dpi=300, bbox_inches='tight')
     plt.show()
     
     # Print final summary with confidence intervals
