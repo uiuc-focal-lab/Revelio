@@ -53,3 +53,44 @@ results/
 LLMCert-C/
 *.plan.md
 *primekg*
+# Local-only dev / debug scripts (one-off scripts not part of the public toolkit)
+/scripts/dev/
+
+# Auxiliary result directories (canonical results/ already covered above)
+/results1/
+/results_transferability/
+/result_csv/
+
+# Render output directories
+/out/
+/out_*/
+/examples_video/
+/case_studies/
+
+# Analysis artifacts (CSVs, JSONs, plots, markdown notes left in repo root)
+/*.png
+/*.tex
+/*.jsonl
+/all_top10_data.json
+/concept_cross_model_data.json
+/spotlight_compositions_data.json
+/lift_recomputed.json
+/brake_characterization.json
+/case_studies_manifest.json
+
+# Markdown analysis notes (paper-side scratch, not part of the codebase)
+/CASE_STUDY_VIDEO_PROBLEM.md
+/session_history.md
+/old_results_bug_impact.md
+/thompson_math_analysis.md
+/ablation_threshold_sweep.md
+/ablations_cheatsheet.md
+/algo_comparison_pfm_mfr_sim.md
+/top10_*.md
+/transfer_*.md
+
+# Latex paper artifacts
+/latex_*.tex
+
+# Local Claude project memory (if checked out by accident)
+/CLAUDE.md
