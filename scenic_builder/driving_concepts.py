@@ -903,12 +903,23 @@ class GarbageBinCluster(DistanceRangeMixin, SpawnLocationMixin, CountBoundMixin,
 
 
 class RoadDebrisPatch(DistanceRangeMixin, CountBoundMixin, Concept):
-    """Road debris patch with configurable distance."""
+    """Road debris patch with configurable distance.
+
+    Emits 3 debris pieces all ``ahead of ego`` at the same distance Range; no
+    lateral constraint — Scenic's solver spreads them within the drivable region
+    so a single piece doesn't read as ambiguous clutter.
+    """
 
     slot = "roadway/debris_patch"
 
     pos = ["Road debris ahead."]
     neg = ["No road debris ahead."]
+
+    DEBRIS_BLUEPRINTS = [
+        "static.prop.dirtdebris01",
+        "static.prop.dirtdebris02",
+        "static.prop.dirtdebris03",
+    ]
 
     def preconditions(self, ir) -> bool:
         return self.has_capacity(ir, tag="debris", param="max_patches")
@@ -916,18 +927,19 @@ class RoadDebrisPatch(DistanceRangeMixin, CountBoundMixin, Concept):
     def instantiate(self, ir, b: IRBuilder) -> Dict[str, Any]:
         dist = self._get_distance()
         distance_range = self.params.get("distance_range", "near")
-        token = f"debris_{distance_range}"
-        debris = b.new_entity(
-            "Prop",
-            token=token,
-            blueprint=self.params.get("blueprint", "static.prop.dirtdebris01"),
-            attrs={"spawn_location": "lane"},
-            tags={"collidable", "debris", "roadway_debris"},
-        )
-        b.set_rel(
-            debris,
-            RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
-        )
+        for i, bp in enumerate(self.DEBRIS_BLUEPRINTS, start=1):
+            token = f"debris_{distance_range}_{i}"
+            piece = b.new_entity(
+                "Prop",
+                token=token,
+                blueprint=bp,
+                attrs={"spawn_location": "lane"},
+                tags={"collidable", "debris", "roadway_debris"},
+            )
+            b.set_rel(
+                piece,
+                RelSpec(anchor="ego", op="ahead_of", params={"distance": dist}),
+            )
         return b.finalize()
 
 

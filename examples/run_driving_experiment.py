@@ -156,13 +156,15 @@ SEARCH_CONFIG = SearchConfig(
     probes_per_state=12,      # Concepts to try per beam state
     diversity_lambda=0.5,     # Balance relevance vs diversity (was 0.3, too much diversity)
     init_beam_multiplier=3,   # Init tries 3×5=15 concepts
+    seed=70,                  # Global seed for reproducibility
+    beam_phase_scenes=100,    # Beam budget before GP Thompson takes over (hybrid_beam_gp_ts)
 )
 
 # P-value threshold for significance (results report multiple thresholds)
 SIGNIFICANCE_LEVEL = 0.05
 
 # Algorithms to compare
-ALGORITHMS = ["random", "beam"]
+ALGORITHMS = ["beam", "hybrid_beam_gp_ts"]
 
 # Results directory (includes thinking level and model to avoid collision)
 _model_tag = VLM_MODEL.split(":")[-1].split(".")[-1].replace("/", "_")  # e.g. "gemini-3-flash-preview" or "qwen3-vl-235b-a22b"
@@ -754,6 +756,10 @@ def main():
                         help="Resume from existing checkpoint directory (e.g., results/driving_comparison_minimal/experiment_20260202_083000)")
     parser.add_argument("--no-checkpoint", action="store_true",
                         help="Disable checkpointing (not recommended for long runs)")
+    parser.add_argument("--skip-phase2", action="store_true", default=True,
+                        help="Skip Phase 2 verification (default: True; pass --no-skip-phase2 to enable)")
+    parser.add_argument("--no-skip-phase2", dest="skip_phase2", action="store_false",
+                        help="Run Phase 2 verification after Phase 1")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s: %(message)s")
@@ -828,51 +834,44 @@ def main():
         except Exception as e:
             logger.warning(f"Could not save Phase 1 intermediate results: {e}")
 
-    # Get background from random
-    random_data = algo_results.get("random", {})
-    random_bg = random_data.get("comprehensive", {}).get("background", {})
-    background_rate = random_bg.get("rate", 0.0)
-    background_failures = random_bg.get("total_failures", 0)
-    background_samples = random_bg.get("total_samples", 0)
-
-    if background_samples == 0:
-        print("ERROR: Random search failed, cannot compute background rate")
-        return
-
     # =========================================================================
     # Phase 2: Verification (all algorithms vs random baseline)
     # =========================================================================
 
-    evaluator = None
-    if not args.dry_run:
-        knowledge_bank = KnowledgeBank()
-        evaluator = Evaluator(
-            server_config=SERVER_CONFIG,
-            emitter=emitter,
-            knowledge_bank=knowledge_bank,
-        )
-
-    phase2_start = time.time()
-    algo_results = run_phase2_verification(
-        algo_results,
-        background_rate,
-        background_failures,
-        background_samples,
-        evaluator,
-        dry_run=args.dry_run,
-        checkpoint_dir=checkpoint_dir,
-    )
-    phase2_time = time.time() - phase2_start
-
-    # =========================================================================
-    # Thompson frozen policy evaluation (only if thompson was run)
-    # =========================================================================
-
     frozen_policy = None
-    if "thompson" in algo_results:
-        frozen_policy = run_thompson_frozen_eval(
+    phase2_time = 0.0
+    background_rate = 0.0
+    background_failures = 0
+    background_samples = 0
+
+    if args.skip_phase2:
+        print(f"\n{'='*60}")
+        print("Phase 2 SKIPPED (--skip-phase2)")
+        print(f"{'='*60}")
+        comparison = {"tests": {}, "skipped": True}
+    else:
+        # Get background from random (Phase 2 needs it as the null baseline)
+        random_data = algo_results.get("random", {})
+        random_bg = random_data.get("comprehensive", {}).get("background", {})
+        background_rate = random_bg.get("rate", 0.0)
+        background_failures = random_bg.get("total_failures", 0)
+        background_samples = random_bg.get("total_samples", 0)
+
+        if background_samples == 0:
+            print("ERROR: Random search failed (or not in ALGORITHMS), cannot compute background rate for Phase 2")
+            return
+        evaluator = None
+        if not args.dry_run:
+            knowledge_bank = KnowledgeBank()
+            evaluator = Evaluator(
+                server_config=SERVER_CONFIG,
+                emitter=emitter,
+                knowledge_bank=knowledge_bank,
+            )
+
+        phase2_start = time.time()
+        algo_results = run_phase2_verification(
             algo_results,
-            concepts,
             background_rate,
             background_failures,
             background_samples,
@@ -880,12 +879,30 @@ def main():
             dry_run=args.dry_run,
             checkpoint_dir=checkpoint_dir,
         )
+        phase2_time = time.time() - phase2_start
 
-    # =========================================================================
-    # Cross-algorithm comparison (Mann-Whitney U)
-    # =========================================================================
+        # =====================================================================
+        # Thompson frozen policy evaluation (only if thompson was run)
+        # =====================================================================
 
-    comparison = run_cross_algorithm_comparison(algo_results)
+        if "thompson" in algo_results:
+            frozen_policy = run_thompson_frozen_eval(
+                algo_results,
+                concepts,
+                background_rate,
+                background_failures,
+                background_samples,
+                evaluator,
+                dry_run=args.dry_run,
+                checkpoint_dir=checkpoint_dir,
+            )
+
+        # =====================================================================
+        # Cross-algorithm comparison (Mann-Whitney U)
+        # =====================================================================
+
+        comparison = run_cross_algorithm_comparison(algo_results)
+
     total_time = time.time() - experiment_start
 
     # =========================================================================

@@ -6,7 +6,13 @@ from typing import List, Tuple
 from typing import Optional
 
 
-def _build_cmd(scenic_path: str, seconds: int, seed: Optional[int] = None) -> List[str]:
+def _build_cmd(
+    scenic_path: str,
+    seconds: int,
+    seed: Optional[int] = None,
+    rpc_port: int = 2000,
+    rpc_host: str = "127.0.0.1",
+) -> List[str]:
     sim_time = max(1, int(round(seconds)))
     cmd = [
         "scenic",
@@ -17,6 +23,12 @@ def _build_cmd(scenic_path: str, seconds: int, seed: Optional[int] = None) -> Li
         "--param",
         "render",
         "0",
+        "--param",
+        "port",
+        str(rpc_port),
+        "--param",
+        "address",
+        rpc_host,
         "--time",
         str(sim_time),
         "--2d",
@@ -38,7 +50,7 @@ def start_scenic_process(
     env["SDL_VIDEODRIVER"] = "dummy"
     env["CARLA_PORT"] = str(rpc_port)
     env["CARLA_HOST"] = rpc_host
-    cmd = _build_cmd(scenic_path, seconds, seed)
+    cmd = _build_cmd(scenic_path, seconds, seed, rpc_port=rpc_port, rpc_host=rpc_host)
     return subprocess.Popen(
         cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
     )
